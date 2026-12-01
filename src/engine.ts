@@ -26,6 +26,7 @@ export interface SimResult {
   ladder: { name: string; power: number }[];
   schedule: StepPlan[];               // first periods, payment per line
   totals: number[];                   // balance left after each step
+  balances: Record<string, number>[]; // per-line balance after each step (first 260)
 }
 
 const CAP = 52 * 30;
@@ -62,7 +63,7 @@ function addInterest(lines: Line[], ppy: number) {
 /** Normal: every line gets its normal payment; finished payments are not rolled on. */
 export function simulateNormal(input: Line[], ppy: number): SimResult {
   const lines = input.map(l => ({ ...l }));
-  const clear: Record<string, number> = {}; const events: Event[] = []; const totals: number[] = [];
+  const clear: Record<string, number> = {}; const events: Event[] = []; const totals: number[] = []; const balances: Record<string, number>[] = [];
   let interest = 0, k = 0;
   while (lines.some(l => l.balance > 0.005) && k < CAP) {
     k++; interest += addInterest(lines, ppy);
@@ -73,9 +74,10 @@ export function simulateNormal(input: Line[], ppy: number): SimResult {
       if (l.balance <= 0.005 && clear[l.id] === undefined) { clear[l.id] = k; events.push({ step: k, lineId: l.id, name: l.name, rolled: 0 }); }
     }
     totals.push(lines.reduce((s, l) => s + Math.max(0, l.balance), 0));
+    if (balances.length < 260) balances.push(Object.fromEntries(lines.map(l => [l.id, Math.max(0, l.balance)])));
     if (paid <= 0.005) break;
   }
-  return { clear, interest, steps: k, finished: lines.every(l => l.balance <= 0.005), events, budget: input.reduce((s, l) => s + l.normal, 0), ladder: [], schedule: [], totals };
+  return { clear, interest, steps: k, finished: lines.every(l => l.balance <= 0.005), events, budget: input.reduce((s, l) => s + l.normal, 0), ladder: [], schedule: [], totals, balances };
 }
 
 /**
@@ -98,7 +100,7 @@ export function orderLines(live: Line[], priority: Priority = 'snowball', order:
 export function simulateAttack(input: Line[], level: Level, extra: number, ppy: number, opts: AttackOpts = {}): SimResult {
   const lines = input.map(l => ({ ...l }));
   const clear: Record<string, number> = {}; const events: Event[] = []; const totals: number[] = [];
-  const ladder: { name: string; power: number }[] = []; const schedule: StepPlan[] = [];
+  const ladder: { name: string; power: number }[] = []; const schedule: StepPlan[] = []; const balances: Record<string, number>[] = [];
   const budget = lines.reduce((s, l) => s + l.normal, 0) + Math.max(0, extra);
   let interest = 0, k = 0;
   const lumps = opts.lumps ?? {};
@@ -118,8 +120,9 @@ export function simulateAttack(input: Line[], level: Level, extra: number, ppy: 
     for (const l of live) if (l.balance <= 0.005 && clear[l.id] === undefined) { clear[l.id] = k; events.push({ step: k, lineId: l.id, name: l.name, rolled: Math.round(minFor(l, level)) }); }
     if (schedule.length < 12) schedule.push({ step: k, pays, target: target?.name });
     totals.push(lines.reduce((s, l) => s + Math.max(0, l.balance), 0));
+    if (balances.length < 260) balances.push(Object.fromEntries(lines.map(l => [l.id, Math.max(0, l.balance)])));
   }
-  return { clear, interest, steps: k, finished: lines.every(l => l.balance <= 0.005), events, budget, ladder, schedule, totals };
+  return { clear, interest, steps: k, finished: lines.every(l => l.balance <= 0.005), events, budget, ladder, schedule, totals, balances };
 }
 
 export interface Compare {
@@ -157,6 +160,10 @@ export function stepLabel(k: number, cycle: Cycle, from?: Date): string {
   if (cycle === 'monthly') return d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
   if (k === 1) return 'This week'.replace('week', cycle === 'weekly' ? 'week' : 'fortnight');
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined });
+}
+export function shortLabel(k: number, cycle: Cycle): string {
+  const d = stepDate(k, cycle);
+  return d.toLocaleDateString(undefined, { month: 'short' }) + (d.getMonth() === 0 ? ' ' + String(d.getFullYear()).slice(2) : '');
 }
 export function durationLabel(steps: number, cycle: Cycle): string {
   if (cycle === 'monthly') return steps === 1 ? '1 month' : `${steps} months`;

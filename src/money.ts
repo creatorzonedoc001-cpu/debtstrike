@@ -54,6 +54,11 @@ export function money(n: number, currency: string, locale: string, cents = false
   return (cents ? fmts(currency, locale).f2 : fmts(currency, locale).f0).format(Math.abs(v) < 0.005 ? 0 : v);
 }
 
+export function moneyShort(n: number, currency: string, locale: string): string {
+  try { return new Intl.NumberFormat(locale, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 0 }).format(n); }
+  catch { return Math.round(n / 1000) + 'k'; }
+}
+
 export function monthName(offset: number, start = new Date()): string {
   const d = new Date(start.getFullYear(), start.getMonth() + offset, 1);
   return d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });

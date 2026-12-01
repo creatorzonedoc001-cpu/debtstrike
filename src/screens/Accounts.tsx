@@ -23,14 +23,14 @@ export default function Accounts({ state, set, open, onUpdate }: { state: State;
     <>
       <div className="row"><h1>Accounts</h1><button type="button" className="btn dark small" onClick={onUpdate}>Update balances</button></div>
       <div className="card dark">
-        <div className="row small"><span>Total owed · {debts.filter(d => Math.abs(d.balance) > 0).length} debts</span><span className="pill" style={{ background: '#334155', color: '#fff' }}>{state.settings.currency}</span></div>
+        <div className="row small"><span>Total owed · {debts.filter(d => Math.abs(d.balance) > 0).length} debts</span><span className="pill" style={{ background: 'var(--s2)', color: 'var(--tx)' }}>{state.settings.currency}</span></div>
         <div className="big">{m(owed, true)}</div>
       </div>
 
       <div className="card list">
         <div className="row" style={{ paddingBottom: 6 }}><div className="label">Debts</div><button type="button" className="link" onClick={() => add('debt')}>+ Add debt</button></div>
         {debts.map(a => (
-          <button key={a.id} type="button" className="item" onClick={() => open(a.id)} style={{ background: 'none', border: 0, borderTop: '1px solid #EEF1F5', textAlign: 'left', width: '100%', cursor: 'pointer' }}>
+          <button key={a.id} type="button" className="item" onClick={() => open(a.id)} style={{ background: 'none', border: 0, borderTop: '1px solid var(--line)', textAlign: 'left', width: '100%', cursor: 'pointer' }}>
             <div className="row"><strong>{a.name || 'New debt'}</strong><span className="amount"><span className="small" style={{ fontWeight: 400 }}>owe </span>{m(Math.abs(a.balance), true)}</span></div>
             <div className="row small"><span>Pay {a.payment ? per(a) : '— not set'}</span>{a.inAttack ? <Pill k={a.safety} /> : <Pill k="never">Protected</Pill>}</div>
             {a.limit ? <div className="row small"><span>Limit {m(a.limit)}</span><span>Still open: <strong>{m(Math.max(0, a.limit - Math.abs(a.balance)))}</strong> (borrowed)</span></div> : null}
@@ -43,7 +43,7 @@ export default function Accounts({ state, set, open, onUpdate }: { state: State;
         <div key={title} className="card list">
           <div className="row" style={{ paddingBottom: 6 }}><div className="label">{title}</div><button type="button" className="link" onClick={() => add(kind)}>+ Add</button></div>
           {list.map(a => (
-            <button key={a.id} type="button" className="item" onClick={() => open(a.id)} style={{ background: 'none', border: 0, borderTop: '1px solid #EEF1F5', textAlign: 'left', width: '100%', cursor: 'pointer' }}>
+            <button key={a.id} type="button" className="item" onClick={() => open(a.id)} style={{ background: 'none', border: 0, borderTop: '1px solid var(--line)', textAlign: 'left', width: '100%', cursor: 'pointer' }}>
               <div className="row"><span><strong>{a.name || 'New item'}</strong> <span className="small">· {a.category}</span></span><span className="amount">{per(a)}</span></div>
               {a.arrears && a.arrears.amount > 0 && <div className="row small"><span>Behind by {m(a.arrears.amount)}</span><Pill k="behind" /></div>}
             </button>
@@ -128,11 +128,11 @@ export function AccountEdit({ state, set, id, close }: { state: State; set: Sett
       {tips && (
         <div className="card col">
           <div className="label">Ways to lower {tips.title.toLowerCase()}</div>
-          {tips.tips.map((t, i) => <div key={i} className="row" style={{ alignItems: 'flex-start', justifyContent: 'flex-start', fontSize: 14 }}><Icon name="check" size={18} color="#16A34A" /><span style={{ flex: 1 }}>{t}</span></div>)}
+          {tips.tips.map((t, i) => <div key={i} className="row" style={{ alignItems: 'flex-start', justifyContent: 'flex-start', fontSize: 14 }}><Icon name="check" size={18} color="var(--green)" /><span style={{ flex: 1 }}>{t}</span></div>)}
           <div className="small">Your bill now: {m(convert(a.payment, a.paymentFreq, 'monthly'))} a month.</div>
         </div>
       )}
-      <button type="button" className="btn soft full" onClick={remove} style={{ color: '#991B1B' }}>Delete</button>
+      <button type="button" className="btn soft full" onClick={remove} style={{ color: 'var(--neg)' }}>Delete</button>
     </>
   );
 }

@@ -49,7 +49,7 @@ export default function Plan({ state, set }: { state: State; set: Setter }) {
 
   return (
     <>
-      <TopBar title={plan.active ? 'Strike plan' : 'Attack Mode'} right={plan.active ? <span className="pill" style={{ background: '#FF5A1F' }}>Active</span> : <span className="pill p-fixed">Suggestion only</span>} />
+      <TopBar title={plan.active ? 'Strike plan' : 'Attack Mode'} right={plan.active ? <span className="pill" style={{ background: 'var(--orange)' }}>Active</span> : <span className="pill p-fixed">Suggestion only</span>} />
 
       <div className="grid2">
         <div className="card col" style={{ gap: 3 }}>
@@ -61,12 +61,12 @@ export default function Plan({ state, set }: { state: State; set: Setter }) {
         <div className="card dark col" style={{ gap: 3 }}>
           <div className="label" style={{ color: '#FF8A5B' }}>{plan.level} · {priority === 'custom' ? 'my order' : priority}</div>
           <div className="mid">{c.attack.finished ? stepLabel(c.attack.steps, cycle) : 'Never'}</div>
-          <div className="small">Gone in 4 months: <strong style={{ color: '#fff' }}>{c.goneEarlyAttack}</strong></div>
-          <div className="small">Interest: <strong style={{ color: '#fff' }}>{m(c.attack.interest)}</strong></div>
+          <div className="small">Gone in 4 months: <strong style={{ color: 'var(--tx)' }}>{c.goneEarlyAttack}</strong></div>
+          <div className="small">Interest: <strong style={{ color: 'var(--tx)' }}>{m(c.attack.interest)}</strong></div>
         </div>
       </div>
       <div className="card col" style={{ gap: 6 }}>
-        <div className="row"><div className="label">Debt left over time</div><span className="small"><span style={{ color: '#C2410C', fontWeight: 700 }}>━ Plan</span> · <span style={{ color: '#64748B' }}>┅ Normal</span></span></div>
+        <div className="row"><div className="label">Debt left over time</div><span className="small"><span style={{ color: 'var(--accent-text)', fontWeight: 700 }}>━ Plan</span> · <span style={{ color: '#64748B' }}>┅ Normal</span></span></div>
         <PayoffChart startTotal={lines.reduce((t, l) => t + l.balance, 0)} normal={c.normal.totals} attack={c.attack.totals} labelAt={k => stepLabel(k, cycle)} fmt={n => m(n)} />
         <div className="note-line" style={{ fontSize: 14, textAlign: 'center' }}>
           {c.normal.finished && c.attack.finished
@@ -81,14 +81,14 @@ export default function Plan({ state, set }: { state: State; set: Setter }) {
         {plan.level !== 'help' && normalTotal - minTotal > 0.5 && <div className="row small"><span>Freed by lowering to minimums</span><span>+{m(normalTotal - minTotal)}</span></div>}
         <NumField label={`Extra from your surplus (surplus now ${m(s.left)})`} value={plan.extra} onChange={n => setPlan({ extra: Math.max(0, n) })} step="50" />
         {extraAll - (plan.extra || 0) > 0.5 && <div className="row small"><span>Paused nice-to-haves</span><span>+{m(extraAll - (plan.extra || 0))}</span></div>}
-        <div className="row" style={{ borderTop: '2px solid #0F1B2D', paddingTop: 8 }}><strong>Total to debt per {per}</strong><strong style={{ color: '#C2410C' }}>{m(c.attack.budget)}</strong></div>
+        <div className="row" style={{ borderTop: '2px solid var(--line-strong)', paddingTop: 8 }}><strong>Total to debt per {per}</strong><strong style={{ color: 'var(--accent-text)' }}>{m(c.attack.budget)}</strong></div>
       </div>
 
       <div className="card col">
         <div className="row"><div className="label">2 · Once-off payments</div><button type="button" className="link" onClick={() => setPlan({ onceOffs: [...onceOffs, { id: uid(), label: 'Bonus', amount: 0, date: new Date().toISOString().slice(0, 10) }] })}>+ Add</button></div>
         {!onceOffs.length && <div className="small">A bonus, 13th cheque, tax refund or side-business profit? Add it with its date and it goes on the first debt in your order.</div>}
         {onceOffs.map(o => (
-          <div key={o.id} className="col" style={{ gap: 6, borderTop: '1px solid #EEF1F5', paddingTop: 8 }}>
+          <div key={o.id} className="col" style={{ gap: 6, borderTop: '1px solid var(--line)', paddingTop: 8 }}>
             <div className="grid2">
               <label className="field">What<input value={o.label} onChange={e => setPlan({ onceOffs: onceOffs.map(x => x.id === o.id ? { ...x, label: e.target.value } : x) })} /></label>
               <label className="field">Date<input type="date" value={o.date} onChange={e => setPlan({ onceOffs: onceOffs.map(x => x.id === o.id ? { ...x, date: e.target.value } : x) })} /></label>
@@ -109,8 +109,8 @@ export default function Plan({ state, set }: { state: State; set: Setter }) {
           <div key={l.id} className="row" style={{ fontSize: 14 }}>
             <span><strong>{i + 1}.</strong> {l.name} <span className="small">· {m(l.balance)}</span></span>
             <span style={{ display: 'flex', gap: 6 }}>
-              <button type="button" className="icon-btn" style={{ background: '#F4F6FA', width: 40, height: 40 }} aria-label={`Move ${l.name} up`} onClick={() => move(i, -1)} disabled={i === 0}>▲</button>
-              <button type="button" className="icon-btn" style={{ background: '#F4F6FA', width: 40, height: 40 }} aria-label={`Move ${l.name} down`} onClick={() => move(i, 1)} disabled={i === order.length - 1}>▼</button>
+              <button type="button" className="icon-btn" style={{ background: 'var(--s2)', width: 40, height: 40 }} aria-label={`Move ${l.name} up`} onClick={() => move(i, -1)} disabled={i === 0}>▲</button>
+              <button type="button" className="icon-btn" style={{ background: 'var(--s2)', width: 40, height: 40 }} aria-label={`Move ${l.name} down`} onClick={() => move(i, 1)} disabled={i === order.length - 1}>▼</button>
             </span>
           </div>
         ))}
@@ -121,7 +121,7 @@ export default function Plan({ state, set }: { state: State; set: Setter }) {
         <Seg orange value={plan.level} onChange={v => setPlan({ level: v })} options={[{ v: 'help', label: 'Help' }, { v: 'attack', label: 'Attack' }, { v: 'extreme', label: 'Extreme' }]} />
         <div className="small">{LEVEL_TEXT[plan.level]}</div>
         {plan.level === 'extreme' && nice.map(a => <Switch key={a.id} on={plan.cutNice.includes(a.id)} onChange={v => setPlan({ cutNice: v ? [...plan.cutNice, a.id] : plan.cutNice.filter(x => x !== a.id) })}>Pause {a.name} · {m(a.payment)}/{CYCLE_LABEL[a.paymentFreq]}</Switch>)}
-        {c.lowered.length > 0 && <div className="col" style={{ gap: 4, borderTop: '1px solid #EEF1F5', paddingTop: 8 }}>
+        {c.lowered.length > 0 && <div className="col" style={{ gap: 4, borderTop: '1px solid var(--line)', paddingTop: 8 }}>
           {c.lowered.map(l => <div key={l.name} className="row" style={{ fontSize: 14 }}><span>{l.name}</span><span><span className="struck">{m(l.from)}</span> → <strong>{m(l.to)}</strong></span></div>)}
           <div className="small">Check each company's minimum before you lower a payment.</div>
         </div>}
@@ -134,7 +134,7 @@ export default function Plan({ state, set }: { state: State; set: Setter }) {
         <div className="label">Pay-off order</div>
         {payOrder.map((l, i) => (
           <div key={l.id} className="row" style={{ fontSize: 14 }}>
-            <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><span style={{ flex: 'none', width: 24, height: 24, borderRadius: 12, background: i === 0 ? '#FF5A1F' : '#E2E8F0', fontWeight: 700, fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{i + 1}</span><span>{l.name}<span className="small"> · {m(l.balance)}</span></span></span>
+            <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><span style={{ flex: 'none', width: 24, height: 24, borderRadius: 12, background: i === 0 ? 'var(--orange)' : 'var(--s2)', fontWeight: 700, fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{i + 1}</span><span>{l.name}<span className="small"> · {m(l.balance)}</span></span></span>
             <strong style={{ whiteSpace: 'nowrap' }}>{c.attack.clear[l.id] ? when(c.attack.clear[l.id]) : 'later'}</strong>
           </div>
         ))}
@@ -162,19 +162,19 @@ function Timeline({ state, c, when, close }: { state: State; c: Compare; when: (
         {c.attack.ladder.map((l, i) => (
           <div key={i} className="row" style={{ fontSize: 13 }}>
             <span style={{ width: 110, flex: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.name}</span>
-            <div className="bar" style={{ flex: 1, height: 14, background: '#F1F5F9' }}><div style={{ width: (l.power / max * 100) + '%', background: i === c.attack.ladder.length - 1 ? '#0F1B2D' : '#FF5A1F' }} /></div>
+            <div className="bar" style={{ flex: 1, height: 14, background: 'var(--s2)' }}><div style={{ width: (l.power / max * 100) + '%', background: i === c.attack.ladder.length - 1 ? '#34D399' : 'var(--orange)' }} /></div>
             <strong style={{ width: 70, textAlign: 'right' }}>{m(l.power)}</strong>
           </div>
         ))}
       </div>
       <div className="card col" style={{ gap: 10 }}>
-        <Event when={when(1)} color="#FF5A1F">Strike starts: <strong>{m(c.attack.ladder[0]?.power ?? 0)}</strong>/{per} on {c.attack.ladder[0]?.name}</Event>
+        <Event when={when(1)} color="var(--orange)">Strike starts: <strong>{m(c.attack.ladder[0]?.power ?? 0)}</strong>/{per} on {c.attack.ladder[0]?.name}</Event>
         {c.attack.events.map((e, i) => {
           const isLast = i === c.attack.events.length - 1;
-          return <Event key={e.lineId} when={when(e.step)} color="#16A34A">{e.name} gone.{' '}
+          return <Event key={e.lineId} when={when(e.step)} color="var(--green)">{e.name} gone.{' '}
             {isLast ? <strong>Debt-free{state.accounts.some(a => a.kind === 'debt' && !a.inAttack && Math.abs(a.balance) > 0) ? ' (except protected)' : ''}!</strong> : <>Its <strong>{m(e.rolled)}</strong>/{per} rolls on{i === 2 ? <strong> · 3 gone in {durationLabel(e.step, cycle)}</strong> : null}</>}</Event>;
         })}
-        {c.attack.finished && <Event when={when(c.attack.steps + 1)} color="#16A34A"><strong>{m(c.attack.budget)}</strong>/{per} back in your pocket</Event>}
+        {c.attack.finished && <Event when={when(c.attack.steps + 1)} color="var(--green)"><strong>{m(c.attack.budget)}</strong>/{per} back in your pocket</Event>}
       </div>
       <div className="card dark" style={{ fontSize: 14, lineHeight: 1.45 }}>
         Normal mode: first debt gone {firstNormal < 1e9 ? when(firstNormal) : 'never'}, debt-free {c.normal.finished ? when(c.normal.steps) : 'never'}.<br />
@@ -187,7 +187,7 @@ function Timeline({ state, c, when, close }: { state: State; c: Compare; when: (
 function Event({ when, color, children }: { when: string; color: string; children: React.ReactNode }) {
   return (
     <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-      <span style={{ flex: 'none', width: 78, fontSize: 13, fontWeight: 700, color: '#C2410C', paddingTop: 1 }}>{when}</span>
+      <span style={{ flex: 'none', width: 78, fontSize: 13, fontWeight: 700, color: 'var(--accent-text)', paddingTop: 1 }}>{when}</span>
       <span className="dot" style={{ background: color, marginTop: 4 }} />
       <span style={{ fontSize: 14, lineHeight: 1.35 }}>{children}</span>
     </div>

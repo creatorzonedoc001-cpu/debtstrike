@@ -33,7 +33,13 @@ export interface Account {
   note?: string;
 }
 
-export interface Income { id: string; name: string; amount: number; freq: Cycle }
+export type IncomeKind = 'fixed' | 'sometimes' | 'varies';
+export interface Income {
+  id: string; name: string; amount: number; freq: Cycle;
+  kind?: IncomeKind;        // fixed = always comes
+  count?: boolean;          // counts in the budget (default: fixed only)
+  received?: { date: string; amount: number }[];
+}
 
 export interface Settings {
   name: string;
@@ -44,6 +50,7 @@ export interface Settings {
   sinking: number;   // per cycle
   lang: string;
   setupDone: boolean;
+  theme?: 'dark' | 'light';
   seedVersion?: number;
 }
 

@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import type { Account, Cycle, State } from '../types';
-import { summary, type Group } from '../budget';
+import { countsInBudget, summary, type Group } from '../budget';
 import { CYCLE_LABEL, convert } from '../money';
 import { Seg, type Setter, useMoney } from '../ui';
 import { Donut, Legend } from '../charts';
 import { periodKey } from '../parts';
 import { newAccount } from './Accounts';
+import IncomeCard from './Income';
 
 export default function Budget({ state, set, open }: { state: State; set: Setter; open: (id: string) => void }) {
   const [view, setView] = useState<Cycle>(state.settings.cycle);
@@ -19,10 +20,10 @@ export default function Budget({ state, set, open }: { state: State; set: Setter
   const paidCount = bills.filter(a => ticks[a.id]).length;
   const add = (kind: 'bill' | 'nice') => { const a = newAccount(kind); set(st => ({ ...st, accounts: [...st.accounts, a] })); open(a.id); };
   const flow = [
-    { label: 'Bills', value: s.billsTotal, color: '#0F1B2D' },
-    { label: 'Debt payments', value: s.debtsTotal + s.arrearsTotal, color: '#FF5A1F' },
+    { label: 'Bills', value: s.billsTotal, color: '#38BDF8' },
+    { label: 'Debt payments', value: s.debtsTotal + s.arrearsTotal, color: 'var(--orange)' },
     { label: 'Nice-to-have', value: s.niceTotal, color: '#A855F7' },
-    { label: 'Me money', value: s.meMoney, color: '#16A34A' },
+    { label: 'Me money', value: s.meMoney, color: 'var(--green)' },
     { label: 'Sinking funds', value: s.sinking, color: '#0EA5E9' },
     { label: s.left < 0 ? 'Short' : 'Surplus', value: Math.max(0, s.left), color: '#CBD5E1' },
   ].filter(p => p.value > 0.5);
@@ -53,14 +54,16 @@ export default function Budget({ state, set, open }: { state: State; set: Setter
         {[...state.accounts.filter(a => a.kind === 'debt' && Math.abs(a.balance) > 0.005).map(a => ({ name: a.name, owed: Math.abs(a.balance), pay: convert(a.payment, a.paymentFreq, view), monthly: convert(a.payment, a.paymentFreq, 'monthly'), prot: !a.inAttack })),
           ...state.accounts.filter(a => a.arrears && Math.abs(a.arrears.amount) > 0.005).map(a => ({ name: a.name + ' arrears', owed: Math.abs(a.arrears!.amount), pay: convert(a.arrears!.payment, a.paymentFreq, view), monthly: convert(a.arrears!.payment, a.paymentFreq, 'monthly'), prot: false }))]
           .sort((x, y) => x.owed - y.owed).map(d => (
-          <div key={d.name} className="item" style={{ borderTop: '1px solid #EEF1F5' }}>
+          <div key={d.name} className="item" style={{ borderTop: '1px solid var(--line)' }}>
             <div className="row"><strong>{d.name}</strong><span className="amount">{m(d.owed, true)}</span></div>
             <div className="row small"><span>{d.pay ? m(d.pay) + ' per ' + per : 'No payment set'}{d.prot ? ' · protected' : ''}</span><span>{d.monthly ? timeLeft(d.owed / d.monthly) : '—'}</span></div>
           </div>
         ))}
-        <div className="row" style={{ borderTop: '2px solid #0F1B2D', paddingTop: 8, marginTop: 2 }}><strong>Total owed</strong><span className="amount">{m(s.owed, true)}</span></div>
+        <div className="row" style={{ borderTop: '2px solid var(--line-strong)', paddingTop: 8, marginTop: 2 }}><strong>Total owed</strong><span className="amount">{m(s.owed, true)}</span></div>
         <div className="small" style={{ marginTop: 4 }}>Time left is at today's payment, before interest.</div>
       </div>
+
+      <IncomeCard state={state} set={set} view={view} />
 
       <div className="card row" style={{ gap: 14 }}>
         <Donut size={128} stroke={20} parts={flow} center={m(s.income)} centerSub={`income / ${per}`} />
@@ -72,9 +75,9 @@ export default function Budget({ state, set, open }: { state: State; set: Setter
         {bills.map(a => {
           const done = !!ticks[a.id];
           return (
-            <div key={a.id} className="row" style={{ borderTop: '1px solid #EEF1F5', padding: '6px 0' }}>
+            <div key={a.id} className="row" style={{ borderTop: '1px solid var(--line)', padding: '6px 0' }}>
               <button type="button" role="checkbox" aria-checked={done} aria-label={`${a.name} paid`} onClick={() => tick(a.id, !done)}
-                style={{ width: 30, height: 30, borderRadius: 8, border: done ? 0 : '2px solid #94A3B8', background: done ? '#16A34A' : '#fff', color: '#fff', cursor: 'pointer', flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700 }}>{done ? '✓' : ''}</button>
+                style={{ width: 30, height: 30, borderRadius: 8, border: done ? 0 : '2px solid var(--line-strong)', background: done ? 'var(--green)' : 'transparent', color: '#fff', cursor: 'pointer', flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700 }}>{done ? '✓' : ''}</button>
               <button type="button" onClick={() => open(a.id)} style={{ flex: 1, background: 'none', border: 0, textAlign: 'left', cursor: 'pointer', padding: '4px 0', minHeight: 40 }}>
                 <span className={done ? 'struck' : ''} style={{ fontSize: 15 }}>{a.name}</span><div className="small">{a.category}{a.kind === 'nice' ? ' · nice-to-have' : ''}</div>
               </button>
@@ -82,7 +85,7 @@ export default function Budget({ state, set, open }: { state: State; set: Setter
             </div>
           );
         })}
-        <div className="row" style={{ borderTop: '1px solid #EEF1F5', paddingTop: 8 }}>
+        <div className="row" style={{ borderTop: '1px solid var(--line)', paddingTop: 8 }}>
           <button type="button" className="link" onClick={() => add('bill')}>+ Add bill</button>
           <button type="button" className="link" onClick={() => add('nice')}>+ Add nice-to-have</button>
         </div>
@@ -98,7 +101,7 @@ export default function Budget({ state, set, open }: { state: State; set: Setter
         <table className="table">
           <tbody>
             <tr className="sec-head"><td colSpan={2}>Income</td></tr>
-            {state.incomes.map(i => <tr key={i.id}><td className="indent">{i.name}</td><td className="amount">{m(convertAmt(i.amount, i.freq, view))}</td></tr>)}
+            {state.incomes.filter(countsInBudget).map(i => <tr key={i.id}><td className="indent">{i.name}</td><td className="amount">{m(convertAmt(i.amount, i.freq, view))}</td></tr>)}
             <tr><td><strong>Total income</strong></td><td className="amount">{m(s.income)}</td></tr>
             {section('Fixed bills', s.bills, s.billsTotal)}
             {section('Debt payments', s.debts, s.debtsTotal, id => {
@@ -138,8 +141,8 @@ function GroupRows({ g, m, extra }: { g: Group; m: (n: number, c?: boolean) => s
       <tr><td className="indent" style={{ fontWeight: 600 }}>{g.title}</td><td className="amount">{m(g.total)}</td></tr>
       {g.items.map(({ acc, amount }) => (
         <tr key={acc.id}>
-          <td className="indent" style={{ paddingLeft: 24, color: '#4B5768' }}>{acc.name}{extra && extra(acc.id) ? <span className="small"> · {extra(acc.id)}</span> : null}{acc.kind === 'debt' && !acc.payment ? <span className="small" style={{ color: '#991B1B' }}> · no payment set</span> : null}</td>
-          <td style={{ color: '#4B5768' }}>{m(amount)}</td>
+          <td className="indent" style={{ paddingLeft: 24, color: 'var(--mu)' }}>{acc.name}{extra && extra(acc.id) ? <span className="small"> · {extra(acc.id)}</span> : null}{acc.kind === 'debt' && !acc.payment ? <span className="small" style={{ color: 'var(--neg)' }}> · no payment set</span> : null}</td>
+          <td style={{ color: 'var(--mu)' }}>{m(amount)}</td>
         </tr>
       ))}
     </>

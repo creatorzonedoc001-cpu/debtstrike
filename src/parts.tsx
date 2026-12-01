@@ -63,8 +63,8 @@ export function SuggestionList({ items, max }: { items: Suggestion[]; max?: numb
     <div className="card col">
       <div className="row"><div className="label">Smart suggestions</div><span className="small">you decide</span></div>
       {list.map((t, i) => (
-        <div key={i} className="col" style={{ gap: 6, borderTop: i ? '1px solid #EEF1F5' : 0, paddingTop: i ? 10 : 0 }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><Icon name="chat" size={20} color="#C2410C" /><strong style={{ fontSize: 15 }}>{t.title}</strong></div>
+        <div key={i} className="col" style={{ gap: 6, borderTop: i ? '1px solid var(--line)' : 0, paddingTop: i ? 10 : 0 }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><Icon name="chat" size={20} color="var(--accent-text)" /><strong style={{ fontSize: 15 }}>{t.title}</strong></div>
           <div style={{ fontSize: 14, lineHeight: 1.45 }}>{t.body}</div>
           {t.action && <button type="button" className="btn dark small" style={{ alignSelf: 'flex-start' }} onClick={t.action.run}>{t.action.label}</button>}
         </div>
@@ -89,7 +89,7 @@ export function PayList({ state, lines, c, m, limit }: { state: State; lines: Li
         return (
           <div key={l.id} className="row" style={{ fontSize: 14, alignItems: 'flex-start' }}>
             <span>{l.name}{done ? <span className="pill p-flex" style={{ marginLeft: 6 }}>paid off!</span> : null}<div className="small">owe {m(l.balance)}</div></span>
-            <span style={{ textAlign: 'right' }}><strong>{p > 0 ? m(p) : '—'}</strong>{extra > 0.5 ? <div className="small" style={{ color: '#C2410C', fontWeight: 600 }}>+{m(extra)} extra</div> : null}</span>
+            <span style={{ textAlign: 'right' }}><strong>{p > 0 ? m(p) : '—'}</strong>{extra > 0.5 ? <div className="small" style={{ color: 'var(--accent-text)', fontWeight: 600 }}>+{m(extra)} extra</div> : null}</span>
           </div>
         );
       })}

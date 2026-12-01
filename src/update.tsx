@@ -6,7 +6,8 @@ export function UpdateBanner() {
   useEffect(() => {
     if (!('serviceWorker' in navigator) || location.protocol !== 'https:' && location.hostname !== 'localhost') return;
     let reloading = false;
-    const onCtrl = () => { if (!reloading) { reloading = true; location.reload(); } };
+    const hadController = !!navigator.serviceWorker.controller; // first install: no reload
+    const onCtrl = () => { if (hadController && !reloading) { reloading = true; location.reload(); } };
     navigator.serviceWorker.addEventListener('controllerchange', onCtrl);
     navigator.serviceWorker.register('./sw.js').then(reg => {
       const watch = (w: ServiceWorker | null) => {

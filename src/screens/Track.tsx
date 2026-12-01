@@ -55,7 +55,7 @@ export default function Track({ state, set }: { state: State; set: Setter }) {
         <div className="label" style={{ paddingBottom: 6 }}>Recent activity</div>
         {activity.length === 0 && <div className="small">Payments and balance updates show here.</div>}
         {activity.map((h, i) => (
-          <div key={i} className="row" style={{ borderTop: '1px solid #EEF1F5', padding: '8px 0', fontSize: 14 }}>
+          <div key={i} className="row" style={{ borderTop: '1px solid var(--line)', padding: '8px 0', fontSize: 14 }}>
             <span>{h.name}<div className="small">{h.date} · {h.note ?? 'Update'}</div></span>
             <span className="amount">{m(h.balance, true)}</span>
           </div>

@@ -1,4 +1,6 @@
-import type { Account, Cycle, State } from './types';
+import type { Account, Cycle, Income, State } from './types';
+
+export const countsInBudget = (i: Income) => (i.kind ?? 'fixed') === 'fixed' ? i.count !== false : !!i.count;
 import { convert } from './money';
 import { compare, linesFrom } from './engine';
 
@@ -66,7 +68,7 @@ export interface Summary {
 export function summary(state: State, view?: Cycle): Summary {
   const cycle = view ?? state.settings.cycle;
   const accs = state.accounts;
-  const income = state.incomes.reduce((s, i) => s + convert(i.amount, i.freq, cycle), 0);
+  const income = state.incomes.filter(countsInBudget).reduce((s, i) => s + convert(i.amount, i.freq, cycle), 0);
   const bills = groupBy(accs.filter(a => a.kind === 'bill'), cycle, a => a.payment);
   const plan = state.plan.active ? attackPayments(state) : null;
   const debtAccs = accs.filter(a => a.kind === 'debt' && Math.abs(a.balance) > 0.005).map(a => ({ ...a, balance: Math.abs(a.balance) }));

@@ -43,14 +43,14 @@ export default function Debts({ state, set, open }: { state: State; set: Setter;
                 {a.inAttack ? <Pill k={a.safety} /> : <Pill k="never">Protected</Pill>}
               </div>
               <div className="row" style={{ alignItems: 'baseline' }}><span className="small">{a.category} · owe</span><span className="mid">{m(bal, true)}</span></div>
-              <div className="bar" aria-label={`${Math.round(paid * 100)}% paid`}><div style={{ width: Math.max(2, paid * 100) + '%', background: '#16A34A' }} /></div>
-              <div className="row small"><span>{Math.round(paid * 100)}% paid of {m(base)}</span><span>Pay {a.payment ? `${m(a.payment)}/${CYCLE_LABEL[a.paymentFreq]}` : <strong style={{ color: '#991B1B' }}>not set</strong>}</span></div>
+              <div className="bar" aria-label={`${Math.round(paid * 100)}% paid`}><div style={{ width: Math.max(2, paid * 100) + '%', background: 'var(--green)' }} /></div>
+              <div className="row small"><span>{Math.round(paid * 100)}% paid of {m(base)}</span><span>Pay {a.payment ? `${m(a.payment)}/${CYCLE_LABEL[a.paymentFreq]}` : <strong style={{ color: 'var(--neg)' }}>not set</strong>}</span></div>
               <div className="row small"><span>{a.apr ? `${a.apr}% interest` : 'interest not set'} · min {m(a.minimum)}</span>{a.limit ? <span>Still open <strong>{m(Math.max(0, a.limit - bal))}</strong></span> : null}</div>
             </button>
           );
         })}
         {arrears.map(a => (
-          <button key={a.id + 'arr'} type="button" className="card col" onClick={() => open(a.id)} style={{ border: 0, textAlign: 'left', cursor: 'pointer', gap: 6, background: '#FEF2F2' }}>
+          <button key={a.id + 'arr'} type="button" className="card col" onClick={() => open(a.id)} style={{ border: 0, textAlign: 'left', cursor: 'pointer', gap: 6, background: 'var(--neg-bg)' }}>
             <div className="row"><strong style={{ fontSize: 16 }}>{a.name} arrears</strong><Pill k="behind" /></div>
             <div className="row small"><span>Catch-up {m(a.arrears!.payment)}/{CYCLE_LABEL[a.paymentFreq]}{a.arrears!.inAttack ? ' · on strike list' : ''}</span><span className="mid">{m(Math.abs(a.arrears!.amount), true)}</span></div>
           </button>
