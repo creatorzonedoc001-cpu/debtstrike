@@ -108,8 +108,14 @@ export function AccountEdit({ state, set, id, close }: { state: State; set: Sett
             </button>
           ))}
           {roleOf(a) === 'lower' && <>
-            <div className="small" style={{ lineHeight: 1.45 }}>Help drops it halfway to {m(a.minimum)}, Attack drops it to {m(a.minimum)}.</div>
-            <NumField label="Lowest for a short time (Extreme, optional)" value={a.floor ?? 0} onChange={n => up({ floor: n || undefined })} hint={`Only for about 3 months in Extreme. Leave 0 to use the minimum. Only go below the minimum if the company agreed.`} />
+            <div className="label" style={{ marginTop: 4 }}>Pay how much less in Attack?</div>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+              {[100, 200, 300].map(v => <button key={v} type="button" className="btn soft small" aria-pressed={a.lowerBy === v} style={a.lowerBy === v ? { background: 'var(--orange)', color: '#0B1220' } : undefined} onClick={() => up({ lowerBy: v })}>R{v} less</button>)}
+              <button type="button" className="btn soft small" aria-pressed={!a.lowerBy} style={!a.lowerBy ? { background: 'var(--orange)', color: '#0B1220' } : undefined} onClick={() => up({ lowerBy: undefined })}>Down to minimum</button>
+            </div>
+            <NumField label={`Or type an amount less per ${CYCLE_LABEL[a.paymentFreq]}`} value={a.lowerBy ?? 0} onChange={n => up({ lowerBy: n > 0 ? n : undefined })} step="50" />
+            {(() => { const attackPay = a.lowerBy ? Math.max(a.minimum || 0, a.payment - a.lowerBy) : (a.minimum || a.payment); const ok = a.minimum > 0 && a.minimum < a.payment;
+              return <div className="card info" style={{ padding: '10px 12px', fontSize: 14, lineHeight: 1.45 }}>Attack pays <strong>{m(attackPay)}</strong> instead of {m(a.payment)} a {CYCLE_LABEL[a.paymentFreq]}. The <strong>{m(a.payment - attackPay)}</strong> goes to your target debt.{!ok && <> <span style={{ color: 'var(--amber)' }}>Add the real minimum from the statement, so the app never goes below it.</span></>}</div>; })()}
           </>}
           {roleOf(a) === 'speed' && <NumField label={`Extra on top every ${CYCLE_LABEL[a.paymentFreq]} (optional)`} value={a.speedExtra ?? 0} onChange={n => up({ speedExtra: Math.max(0, n) || undefined })} hint="Comes from your surplus. Ask the bank that extra goes to the capital." />}
         </div>

@@ -5,7 +5,7 @@ export type Level = 'help' | 'attack' | 'extreme';
 export type Priority = 'snowball' | 'avalanche' | 'custom';
 /** What Attack Mode may do to an account. keep = never touched; lower = may drop to minimum, then gets struck;
  *  strike = keeps normal payment until its turn; speed = never lowered, gets your fixed extra and the rolled money last. */
-export type Role = 'keep' | 'lower' | 'strike' | 'speed';
+export type Role = 'keep' | 'lower' | 'strike' | 'speed' | 'fixed';
 export interface PaymentLog { id: string; item: string; date: string; amount: number; mode: 'normal' | 'attack'; period?: string } // period: pay day it belongs to (yyyy-mm-dd)
 export interface OnceOff { id: string; label: string; amount: number; date: string } // date: ISO yyyy-mm-dd
 
@@ -35,6 +35,7 @@ export interface Account {
   role?: Role;
   floor?: number;        // lowest payment for a short time (Extreme), per paymentFreq
   speedExtra?: number;   // fixed extra on top in Attack Mode (role speed), per paymentFreq
+  lowerBy?: number;      // Attack: pay this much less (role lower), per paymentFreq; empty = down to the minimum
   arrears?: Arrears;
   history: BalancePoint[];
   note?: string;
@@ -80,6 +81,7 @@ export interface Plan {
 
 export interface Spend { id: string; date: string; amount: number; cat: string; note?: string; key?: string } // key: bank import duplicate check
 export interface Goal { id: string; name: string; target: number; saved: number; date?: string; perPay?: number; icon?: string; history?: { date: string; amount: number }[] }
+export interface Reminder { id: string; date: string; text: string; amount?: number; done?: boolean }
 export interface Asset { id: string; name: string; value: number }
 export type Accent = 'orange' | 'blue' | 'green' | 'purple' | 'pink';
 
@@ -97,4 +99,5 @@ export interface State {
   spendBudget?: Record<string, number>; // per budget cycle
   goals?: Goal[];
   assets?: Asset[];
+  reminders?: Reminder[];
 }

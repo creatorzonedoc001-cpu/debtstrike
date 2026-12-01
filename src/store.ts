@@ -29,6 +29,12 @@ function load(): State {
 }
 
 /** Test build: add accounts that arrived in a later seed, and repair the 8 -> 800 minimum typing bug. */
+/** Fill defaults and repair/upgrade saved data (used for local data and data pulled from the account). */
+export function normalize(s: State): State {
+  const e = emptyState();
+  return migrate({ ...e, ...s, settings: { ...e.settings, ...s.settings }, plan: { ...e.plan, ...s.plan } });
+}
+
 function migrate(s: State): State {
   const isTest = s.accounts.some(a => a.id === 'nedbank' || a.id === 'capitec');
   let accounts = s.accounts.map(a => {
@@ -38,6 +44,11 @@ function migrate(s: State): State {
   // old single once-off -> dated once-offs
   if (s.plan.lump && s.plan.lump > 0 && !s.plan.onceOffs?.length) {
     s = { ...s, plan: { ...s.plan, onceOffs: [{ id: 'lump', label: 'Once-off', amount: s.plan.lump, date: new Date().toISOString().slice(0, 10) }], lump: 0 } };
+  }
+  if (isTest) {
+    // 0.9: his Payflex orders are fixed instalments, the car can take extra at the end, groceries R1 200 a week
+    accounts = accounts.map(a => a.role ? a : a.id.startsWith('payflex') ? { ...a, role: 'fixed' as const, inAttack: true, safety: 'fixed' as const } : a.id === 'mfc' ? { ...a, role: 'speed' as const, inAttack: true, safety: 'never' as const } : a);
+    if (!s.spendBudget?.groceries) s = { ...s, spendBudget: { ...(s.spendBudget ?? {}), groceries: 1200 } };
   }
   if (isTest && (s.settings.seedVersion ?? 1) < SEED_VERSION) {
     const have = new Set(accounts.map(a => a.id));

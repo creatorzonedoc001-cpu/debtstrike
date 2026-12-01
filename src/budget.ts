@@ -156,6 +156,7 @@ export interface PayItem {
   target?: boolean;
   paid: number;            // logged this period
   regular: number;         // its own regular payment (own frequency)
+  acc?: Account;
 }
 
 /** The pay day the Pay day screen is about: today if it is pay day, otherwise the next one. which='last' gives the one before. */
@@ -204,7 +205,7 @@ export function payItems(state: State, today = new Date(), which: 'next' | 'last
       id, accId: a.id, name, group, owed,
       normal: cap(Math.round(normal * 100) / 100), base: cap(Math.round(base * 100) / 100), strike: Math.round(strike * 100) / 100,
       attack: isPaused ? 0 : cap(Math.round((base + strike) * 100) / 100),
-      due, dueOn, noDueDay: longer && !a.dueDay, role: roleOf(a), paused: isPaused, target: !!line && line.name === target && strike > 0.5, paid: paidOf(id), regular: payment,
+      due, dueOn, noDueDay: longer && !a.dueDay, role: roleOf(a), paused: isPaused, target: !!line && line.name === target && strike > 0.5, paid: paidOf(id), regular: payment, acc: a,
     });
   };
   for (const a of state.accounts) {

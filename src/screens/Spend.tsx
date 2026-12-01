@@ -15,13 +15,13 @@ export function SafeCard({ state, onSpend, compact }: { state: State; onSpend?: 
   const tone = s.left < 0 ? 'var(--neg)' : s.left < s.plannedSpend * 0.15 ? 'var(--amber)' : 'var(--green)';
   return (
     <div className="card col" style={{ gap: 8, background: `radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, ${tone} 22%, transparent), transparent 55%), var(--s1)` }}>
-      <div className="row"><span className="label">Safe to spend until {s.win.end.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</span>{onSpend && <button type="button" className="btn primary small" onClick={onSpend}>+ Spent</button>}</div>
+      <div className="row"><span className="label">Left for food &amp; fuel until {s.win.end.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</span>{onSpend && <button type="button" className="btn primary small" onClick={onSpend}>+ Spent</button>}</div>
       <div className="row" style={{ alignItems: 'baseline' }}>
         <span className="display" style={{ fontSize: 34, fontWeight: 700, color: tone }}>{m(s.left)}</span>
         <span className="small">{s.left > 0 ? <>about <strong>{m(s.perDay)}</strong> a day · {s.daysLeft} day{s.daysLeft === 1 ? '' : 's'} left</> : 'over for this pay period'}</span>
       </div>
       <div className="bar"><div style={{ width: Math.min(100, s.plannedSpend > 0 ? s.spent / s.plannedSpend * 100 : 100) + '%', background: tone }} /></div>
-      {!compact && <div className="small" style={{ lineHeight: 1.5 }}>Income {m(s.income)} − pay day list {m(s.bills)}{s.goals ? ` − goals ${m(s.goals)}` : ''}{s.sinking ? ` − sinking ${m(s.sinking)}` : ''} = <strong>{m(s.plannedSpend)}</strong> for food, fuel and life. Spent so far {m(s.spent)}.</div>}
+      {!compact && <div className="small" style={{ lineHeight: 1.5 }}>Income {m(s.income)} − pay day list {m(s.bills)}{s.goals ? ` − goals ${m(s.goals)}` : ''}{s.sinking ? ` − sinking ${m(s.sinking)}` : ''} = <strong>{m(s.plannedSpend)}</strong> for food, fuel and everyday things. Every time you tap + Spent it goes down. Spent so far {m(s.spent)}.</div>}
     </div>
   );
 }

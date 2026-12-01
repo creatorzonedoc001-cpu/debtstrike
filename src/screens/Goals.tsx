@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Asset, Goal, State } from '../types';
-import { CYCLE_LABEL, uid } from '../money';
+import { CYCLE_LABEL, convert, uid } from '../money';
 import { isoDate } from '../budget';
 import { NumField, Sheet, type Setter, TopBar, useMoney } from '../ui';
 import { Ring } from '../charts';
@@ -8,7 +8,7 @@ import { SheetTable } from '../sheet';
 
 const ICONS = ['🎯', '🎄', '🎒', '🚗', '🏠', '🛟', '✈️', '🎁', '💍', '📱'];
 
-export default function Goals({ state, set, close }: { state: State; set: Setter; close?: () => void }) {
+export default function Goals({ state, set, close, open }: { state: State; set: Setter; close?: () => void; open?: (id: string) => void }) {
   const m = useMoney(state);
   const per = CYCLE_LABEL[state.settings.cycle];
   const goals = state.goals ?? [];
@@ -39,7 +39,7 @@ export default function Goals({ state, set, close }: { state: State; set: Setter
 
   return (
     <>
-      <TopBar title="Goals & savings" onBack={close} right={<button type="button" className="btn primary small" onClick={() => setEdit(newGoal())}>+ New goal</button>} />
+      <TopBar title="Goals, savings & insurance" onBack={close} right={<button type="button" className="btn primary small" onClick={() => setEdit(newGoal())}>+ New goal</button>} />
       {!goals.length && (
         <div className="card col" style={{ gap: 8 }}>
           <strong>Save for the things you know are coming</strong>
@@ -77,6 +77,19 @@ export default function Goals({ state, set, close }: { state: State; set: Setter
           );
         })}
       </div>
+
+      <div className="card col" style={{ gap: 8, borderColor: 'color-mix(in srgb, var(--green) 45%, var(--line))' }}>
+        <div className="label" style={{ color: 'var(--green)' }}>Tip: keep savings in a separate account</div>
+        <div style={{ fontSize: 14, lineHeight: 1.5 }}>Open a free <strong>separate savings account</strong> (most banks have a "save" or "goal" pocket) and move your goal money there every pay day. Money you can't see in your main account doesn't get spent. Use it for:</div>
+        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 14, lineHeight: 1.55 }}>
+          <li><strong>Strike pot:</strong> extra money for debts you can't pay extra on weekly (like Payflex). When the pot is big enough, settle the whole debt at once.</li>
+          <li><strong>Emergency fund:</strong> so a surprise doesn't go on a credit card.</li>
+          <li><strong>School fees, Christmas, car service:</strong> things you know are coming.</li>
+        </ul>
+        {!goals.some(g => /strike/i.test(g.name)) && <button type="button" className="btn soft small" style={{ alignSelf: 'flex-start' }} onClick={() => upGoal({ ...newGoal(), icon: '⚡', name: 'Strike pot', target: 2000 })}>+ Add a Strike pot goal</button>}
+      </div>
+
+      <Insurance state={state} set={set} open={open} />
 
       <div className="card col">
         <div className="row"><div className="label">Net worth</div><span className="small">what you own − what you owe</span></div>
@@ -121,5 +134,20 @@ export default function Goals({ state, set, close }: { state: State; set: Setter
         </Sheet>
       )}
     </>
+  );
+}
+
+function Insurance({ state, set, open }: { state: State; set: Setter; open?: (id: string) => void }) {
+  const m = useMoney(state);
+  const cycle = state.settings.cycle; const per = CYCLE_LABEL[cycle];
+  const ins = state.accounts.filter(a => a.kind !== 'debt' && /insur|assur|funeral|medical aid|cover/i.test(a.category + ' ' + a.name));
+  const add = () => { const a = { id: uid(), name: '', kind: 'bill' as const, category: 'Insurance', balance: 0, payment: 0, paymentFreq: 'monthly' as const, minimum: 0, safety: 'fixed' as const, apr: 0, inAttack: false, history: [] }; set(s => ({ ...s, accounts: [...s.accounts, a] })); open?.(a.id); };
+  return (
+    <SheetTable title="Insurance & cover" cols={[{ label: 'Cover' }, { label: 'Premium', right: true }, { label: 'Due', right: true }, { label: `Per ${per}`, right: true }]}
+      rows={ins.map(a => ({ key: a.id, onClick: open ? () => open(a.id) : undefined, cells: [<strong>{a.name}</strong>, `${m(a.payment)}/${CYCLE_LABEL[a.paymentFreq]}`, a.dueDay ? String(a.dueDay) : '–', m(convert(a.payment, a.paymentFreq, cycle))] }))}
+      total={['Total', '', '', m(ins.reduce((t, a) => t + convert(a.payment, a.paymentFreq, cycle), 0))]}
+      action={<button type="button" className="link" onClick={add}>+ Add cover</button>}
+      empty="No insurance added. Car, funeral, life, medical aid and household cover go here."
+      foot={<div className="small" style={{ padding: '6px 2px' }}>Insurance is never touched by Attack Mode. Once a year, ask for a better quote: it often saves more than you think.</div>} />
   );
 }

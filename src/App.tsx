@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useStore, emptyState, IS_DEMO, endDemo } from './store';
+import { useStore, emptyState, IS_DEMO, endDemo, normalize } from './store';
 import { laurenceState, HAS_TEST_DATA } from './seed';
 import { demoState } from './demo';
 import { CURRENCIES } from './money';
@@ -7,16 +7,18 @@ import type { State } from './types';
 import { Icon, Seg, Sheet } from './ui';
 import Home from './screens/Home';
 import Budget from './screens/Budget';
-import Debts from './screens/Debts';
 import { AccountEdit, UpdateBalances } from './screens/Accounts';
-import Plan from './screens/Plan';
+import Progress from './screens/Progress';
+import BillsDebts from './screens/BillsDebts';
+import IncomePage from './screens/IncomePage';
+import { PayDayPage } from './screens/PayDay';
 import More from './screens/More';
 import SpendPage, { QuickSpend } from './screens/Spend';
 import Goals from './screens/Goals';
 import CalendarPage from './screens/CalendarPage';
 import Report from './screens/Report';
 import History from './screens/History';
-import MoreMenu, { type Page } from './screens/MoreMenu';
+import MoreMenu from './screens/MoreMenu';
 import { UpdateBanner } from './update';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supa';
@@ -26,13 +28,23 @@ import { LockScreen, setPin, useLock } from './lock';
 import { planCompare } from './budget';
 import { stepLabel } from './engine';
 
-type Tab = 'home' | 'plan' | 'budget' | 'spend' | 'more';
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'home', label: 'Home', icon: 'home' }, { id: 'plan', label: 'Plan', icon: 'plan' }, { id: 'budget', label: 'My month', icon: 'budget' }, { id: 'spend', label: 'Spending', icon: 'cart' }, { id: 'more', label: 'More', icon: 'more' },
+type PageId = 'home' | 'budget' | 'accounts' | 'goals' | 'income' | 'payday' | 'progress' | 'calendar' | 'history' | 'settings' | 'spend' | 'more' | 'report';
+interface Route { p: PageId; edit?: string; upd?: boolean }
+const TABS: { id: PageId; label: string; icon: string }[] = [
+  { id: 'home', label: 'Home', icon: 'home' }, { id: 'budget', label: 'Budget', icon: 'budget' }, { id: 'payday', label: 'Pay day', icon: 'check' }, { id: 'progress', label: 'Progress', icon: 'plan' }, { id: 'more', label: 'More', icon: 'more' },
 ];
-const SIDE: { id: Tab | Page; label: string; icon: string }[] = [
-  { id: 'home', label: 'Dashboard', icon: 'home' }, { id: 'plan', label: 'Plan & pay day', icon: 'plan' }, { id: 'budget', label: 'My month (budget)', icon: 'budget' }, { id: 'spend', label: 'Spending', icon: 'cart' },
-  { id: 'debts', label: 'Debt payoff plan', icon: 'debts' }, { id: 'history', label: 'History', icon: 'track' }, { id: 'goals', label: 'Goals & net worth', icon: 'goal' }, { id: 'calendar', label: 'Bill calendar', icon: 'cal' }, { id: 'report', label: 'Report', icon: 'report' }, { id: 'settings', label: 'Settings', icon: 'settings' },
+export const SIDE: { id: PageId; label: string; icon: string; text: string }[] = [
+  { id: 'home', label: 'Dashboard', icon: 'home', text: 'Your money at a glance' },
+  { id: 'budget', label: 'Budget', icon: 'budget', text: 'Income, bills, debts, savings' },
+  { id: 'accounts', label: 'Bills & debts', icon: 'debts', text: 'Add and change bills and debts' },
+  { id: 'goals', label: 'Goals, savings & insurance', icon: 'goal', text: 'Save for things, your cover' },
+  { id: 'income', label: 'Income', icon: 'track', text: 'Your income, "Got paid"' },
+  { id: 'payday', label: 'Pay day', icon: 'check', text: 'What to pay where on pay day' },
+  { id: 'progress', label: 'Progress', icon: 'plan', text: 'When each debt is finished' },
+  { id: 'calendar', label: 'Calendar', icon: 'cal', text: 'Due days and reminders' },
+  { id: 'history', label: 'History', icon: 'report', text: 'Past months, download PDF' },
+  { id: 'spend', label: 'Spending', icon: 'cart', text: 'Safe to spend, + Spent, bank import' },
+  { id: 'settings', label: 'Settings', icon: 'settings', text: 'Account, pay day, look, PIN' },
 ];
 
 const STATUS_TEXT: Record<SyncStatus, string> = { offline: 'Offline · saved on device', syncing: 'Syncing…', synced: 'Synced', error: 'Sync problem · tap Settings', 'signed-out': 'Signed out' };
@@ -54,12 +66,18 @@ export default function App() {
     return () => data.subscription.unsubscribe();
   }, []);
   useEffect(() => { if (IS_DEMO && !state.settings.setupDone) setState(demoState()); }, [state.settings.setupDone, setState]);
-  const sync = useSync(IS_DEMO ? null : session, state, s => setState(s));
+  const sync = useSync(IS_DEMO ? null : session, state, s => setState(s && s.settings ? normalize(s) : s));
   const lock = useLock();
-  const [tab, setTab] = useState<Tab>('home');
-  const [page, setPage] = useState<Page | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [updating, setUpdating] = useState(false);
+  const [route, setRoute] = useState<Route>({ p: 'home' });
+  useEffect(() => {
+    history.replaceState({ r: { p: 'home' } }, '');
+    const onPop = (e: PopStateEvent) => { setRoute((e.state && e.state.r) || { p: 'home' }); window.scrollTo(0, 0); };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const navigate = (r: Route) => { setRoute(r); history.pushState({ r }, ''); window.scrollTo(0, 0); };
+  const back = () => { if (history.state && history.state.r && history.length > 1) history.back(); else navigate({ p: 'home' }); };
+  const page = route.p, editing = route.edit ?? null, updating = !!route.upd;
   const [spending, setSpending] = useState(false);
   const [party, setParty] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState('');
@@ -81,11 +99,11 @@ export default function App() {
   }, [paidOff, sync.ready]);
 
   const toggleTheme = () => set(s => ({ ...s, settings: { ...s.settings, theme: theme === 'dark' ? 'light' : 'dark' } }));
-  const reset = () => { setEditing(null); setUpdating(false); setPage(null); window.scrollTo(0, 0); };
-  const go = (t: string) => { reset(); if (TABS.some(x => x.id === t)) setTab(t as Tab); else if (t === 'debts' || t === 'track') { setPage(t === 'track' ? 'spend' : 'debts'); } else setPage(t as Page); };
-  const open = (id: string) => { setUpdating(false); setEditing(id); window.scrollTo(0, 0); };
-  const update = () => { setEditing(null); setUpdating(true); window.scrollTo(0, 0); };
-  const goPage = (p: Page) => { reset(); setPage(p); };
+  const ALIAS: Record<string, PageId> = { plan: 'payday', track: 'spend', debts: 'accounts' };
+  const go = (t: string) => navigate({ p: (ALIAS[t] ?? t) as PageId });
+  const open = (id: string) => navigate({ p: page, edit: id });
+  const update = () => navigate({ p: page, upd: true });
+  const goPage = (p: string) => go(p);
 
   if (!authReady) return <main className="app narrow"><div className="card" style={{ marginTop: 40 }}>Loading…</div></main>;
   if (!IS_DEMO && recovery && session) return <Auth recovery onDone={() => setRecovery(false)} />;
@@ -95,25 +113,26 @@ export default function App() {
   if (!state.settings.setupDone) return IS_DEMO ? <main className="app narrow"><div className="card" style={{ marginTop: 40 }}>Loading the demo…</div></main> : <Setup set={set} />;
 
   let body;
-  const closePage = () => { setPage(null); window.scrollTo(0, 0); };
-  if (updating) body = <UpdateBalances state={state} set={set} close={() => setUpdating(false)} />;
-  else if (editing) body = <AccountEdit state={state} set={set} id={editing} close={() => setEditing(null)} />;
+  const closePage = back;
+  if (updating) body = <UpdateBalances state={state} set={set} close={back} />;
+  else if (editing) body = <AccountEdit state={state} set={set} id={editing} close={back} />;
   else if (page === 'settings') body = IS_DEMO ? <DemoSettings /> : <More state={state} set={set} close={closePage} email={session?.user.email ?? ''} sync={sync} replace={s => setState(s)} />;
-  else if (page === 'debts') body = <Debts state={state} set={set} open={open} update={update} />;
-  else if (page === 'goals') body = <Goals state={state} set={set} close={closePage} />;
-  else if (page === 'calendar') body = <CalendarPage state={state} set={set} close={closePage} open={open} />;
-  else if (page === 'history') body = <History state={state} set={set} open={open} close={closePage} />;
+  else if (page === 'accounts') body = <BillsDebts state={state} set={set} open={open} update={update} />;
+  else if (page === 'goals') body = <Goals state={state} set={set} open={open} />;
+  else if (page === 'income') body = <IncomePage state={state} set={set} />;
+  else if (page === 'payday') body = <PayDayPage state={state} set={set} open={open} />;
+  else if (page === 'progress') body = <Progress state={state} set={set} open={open} />;
+  else if (page === 'calendar') body = <CalendarPage state={state} set={set} open={open} />;
+  else if (page === 'history') body = <History state={state} set={set} open={open} />;
   else if (page === 'report') body = <Report state={state} set={set} close={closePage} />;
-  else if (page === 'spend') body = <SpendPage state={state} set={set} close={closePage} />;
-  else if (tab === 'home') body = <Home state={state} set={set} go={go} open={open} update={update} spend={() => setSpending(true)} />;
-  else if (tab === 'plan') body = <Plan state={state} set={set} open={open} />;
-  else if (tab === 'budget') body = <Budget state={state} set={set} open={open} update={update} />;
-  else if (tab === 'spend') body = <SpendPage state={state} set={set} />;
-  else body = <MoreMenu state={state} go={goPage} />;
+  else if (page === 'spend') body = <SpendPage state={state} set={set} />;
+  else if (page === 'budget') body = <Budget state={state} set={set} open={open} update={update} />;
+  else if (page === 'more') body = <MoreMenu go={goPage} />;
+  else body = <Home state={state} set={set} go={go} open={open} update={update} spend={() => setSpending(true)} />;
 
-  const wide = ((tab === 'home' || tab === 'budget' || tab === 'plan') && !page || page === 'debts' || page === 'history' || page === 'goals') && !editing && !updating;
+  const wide = ['home', 'budget', 'accounts', 'progress', 'history', 'goals', 'income'].includes(page) && !editing && !updating;
   const initial = (state.settings.name || 'Me').trim().charAt(0).toUpperCase();
-  const curSide = editing || updating ? null : page ?? tab;
+  const curSide = editing || updating ? null : page;
   const partyAcc = party ? state.accounts.find(a => a.id === party) : null;
   const pc = partyAcc ? planCompare(state) : null;
   return (
@@ -140,7 +159,7 @@ export default function App() {
       <nav className="nav" aria-label="Main">
         <div className="nav-inner">
           {TABS.map(t => {
-            const cur = tab === t.id && !editing && !updating && !page;
+            const cur = page === t.id && !editing && !updating;
             return <button key={t.id} type="button" aria-current={cur ? 'page' : undefined} onClick={() => go(t.id)}><span className="nav-ico"><Icon name={t.icon} /></span>{t.label}</button>;
           })}
         </div>

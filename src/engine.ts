@@ -24,7 +24,7 @@ export function roleOf(a: Pick<Account, 'role' | 'inAttack' | 'safety'>): Role {
 }
 /** Fields to save when the role changes, so older code paths agree. */
 export function rolePatch(role: Role): Pick<Account, 'role' | 'inAttack' | 'safety'> {
-  return { role, inAttack: role !== 'keep', safety: role === 'lower' ? 'flex' : 'never' };
+  return { role, inAttack: role !== 'keep', safety: role === 'lower' ? 'flex' : role === 'fixed' ? 'fixed' : 'never' };
 }
 
 export const PER_YEAR: Record<Cycle, number> = { weekly: 52, fortnightly: 26, monthly: 12 };
@@ -57,7 +57,8 @@ export function linesFrom(accounts: Account[], cycle: Cycle): Line[] {
       const bal = Math.abs(a.balance || 0);
       const normal = convert(a.payment, a.paymentFreq, cycle);
       if (role !== 'keep' && bal > 0.005) {
-        const min = Math.min(normal, convert(a.minimum || a.payment, a.paymentFreq, cycle));
+        let min = Math.min(normal, convert(a.minimum || a.payment, a.paymentFreq, cycle));
+        if (role === 'lower' && a.lowerBy && a.lowerBy > 0) min = Math.min(normal, Math.max(min, normal - convert(a.lowerBy, a.paymentFreq, cycle)));
         const floor = Math.min(min, a.floor ? convert(a.floor, a.paymentFreq, cycle) : min);
         lines.push({ id: a.id, name: a.name, balance: bal, normal, min, apr: a.apr || 0, safety: a.safety, role, floor, floorSteps, speed: role === 'speed' ? convert(a.speedExtra || 0, a.paymentFreq, cycle) : 0 });
       }
@@ -150,12 +151,12 @@ export function simulateAttack(input: Line[], level: Level, extra: number, ppy: 
     let pool = budget + Math.max(0, lumps[k] ?? 0);
     const pays: Record<string, number> = {};
     for (const l of live) { const p = Math.min(minFor(l, level, k), l.balance); pays[l.id] = p; l.balance -= p; pool -= p; }
-    const target = live.find(l => l.balance > 0.005);
+    const target = live.find(l => l.balance > 0.005 && l.role !== 'fixed');
     if (target) {
       const power = budget - live.filter(l => l !== target).reduce((t, l) => t + (pays[l.id] ?? 0), 0);
       if (!ladder.length || ladder[ladder.length - 1].name !== target.name) ladder.push({ name: target.name, power: Math.round(power) });
     }
-    for (const l of live) { if (pool <= 0.005) break; if (l.balance <= 0.005) continue; const p = Math.min(pool, l.balance); l.balance -= p; pool -= p; pays[l.id] = (pays[l.id] ?? 0) + p; }
+    for (const l of live) { if (pool <= 0.005) break; if (l.balance <= 0.005 || l.role === 'fixed') continue; const p = Math.min(pool, l.balance); l.balance -= p; pool -= p; pays[l.id] = (pays[l.id] ?? 0) + p; }
     for (const l of live) if (l.balance <= 0.005 && clear[l.id] === undefined) { clear[l.id] = k; events.push({ step: k, lineId: l.id, name: l.name, rolled: Math.round(minFor(l, level, k)) }); }
     if (schedule.length < 12) schedule.push({ step: k, pays, target: target?.name });
     totals.push(lines.reduce((s, l) => s + Math.max(0, l.balance), 0));

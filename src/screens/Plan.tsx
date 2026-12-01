@@ -3,14 +3,14 @@ import type { Account, Level, Priority, Role, State } from '../types';
 import { compare, durationLabel, linesFrom, minFor, roleOf, rolePatch, stepDate, stepLabel, type Compare } from '../engine';
 import { CYCLE_LABEL, uid } from '../money';
 import { planCompare, planExtra, planOpts, summary } from '../budget';
-import { ModeSwitch, NumField, Seg, type Setter, Switch, TopBar, useMoney } from '../ui';
+import { ModeSwitch, NumField, Seg, type Setter, TopBar, useMoney } from '../ui';
 import { PayoffChart } from '../charts';
 import { SuggestionList, activateAttack, backToNormal, suggestions } from '../parts';
 import PayDay from './PayDay';
 import { SheetTable } from '../sheet';
 import { payoffRows } from './Debts';
 
-const LEVEL_TEXT: Record<Level, { title: string; text: string }> = {
+export const LEVEL_TEXT: Record<Level, { title: string; text: string }> = {
   help: { title: 'Help · gentle', text: '"Can lower" accounts drop halfway to their minimum. Everything else stays normal. Low risk.' },
   attack: { title: 'Attack · strong', text: '"Can lower" accounts drop to their minimum. All the freed money goes to the target debt.' },
   extreme: { title: 'Extreme · short burst', text: '"Can lower" accounts drop to their lowest (if you set one) for about 3 months, then back to the minimum. You can also pause nice-to-haves. Use it for a short push only.' },
@@ -46,13 +46,12 @@ export default function Plan({ state, set, open }: { state: State; set: Setter; 
   );
 }
 
-function Setup({ state, set, c, goCompare }: { state: State; set: Setter; c: Compare; goCompare: () => void }) {
+export function Setup({ state, set, c, goCompare }: { state: State; set: Setter; c: Compare; goCompare: () => void }) {
   const m = useMoney(state);
   const cycle = state.settings.cycle; const per = CYCLE_LABEL[cycle];
   const plan = state.plan;
   const priority = plan.priority ?? 'snowball';
   const lines = linesFrom(state.accounts, cycle);
-  const nice = state.accounts.filter(a => a.kind === 'nice');
   const setPlan = (p: Partial<State['plan']>) => set(s => ({ ...s, plan: { ...s.plan, ...p } }));
   const s = summary(state);
   const tips = suggestions(state, lines, c, set, n => m(n));
@@ -77,19 +76,7 @@ function Setup({ state, set, c, goCompare }: { state: State; set: Setter; c: Com
       </button>
 
       <div className="card col">
-        <div className="label">1 · How hard?</div>
-        <Seg orange value={plan.level} onChange={v => setPlan({ level: v })} options={[{ v: 'help', label: 'Help' }, { v: 'attack', label: 'Attack' }, { v: 'extreme', label: 'Extreme' }]} />
-        <div style={{ fontSize: 14, lineHeight: 1.45 }}><strong>{LEVEL_TEXT[plan.level].title}.</strong> {LEVEL_TEXT[plan.level].text}</div>
-        <div className="small">Which debts are in the attack, and which may be lowered, is set on the <strong>Normal vs Attack</strong> tab.</div>
-        {plan.level === 'extreme' && nice.length > 0 && <>
-          <div className="label" style={{ marginTop: 6 }}>Pause nice-to-haves</div>
-          {nice.map(a => <Switch key={a.id} on={plan.cutNice.includes(a.id)} onChange={v => setPlan({ cutNice: v ? [...plan.cutNice, a.id] : plan.cutNice.filter(x => x !== a.id) })}>Pause {a.name} · {m(a.payment)}/{CYCLE_LABEL[a.paymentFreq]}</Switch>)}
-        </>}
-        <div className="small">Check each company's minimum before you lower a payment.</div>
-      </div>
-
-      <div className="card col">
-        <div className="label">2 · Money for the strike, every {per}</div>
+        <div className="label">Extra money for the attack, every {per}</div>
         <div className="row" style={{ fontSize: 14 }}><span>Normal payments now</span><strong>{m(normalTotal)}</strong></div>
         {normalTotal - baseTotal > 0.5 && <div className="row small"><span>Freed by lowering</span><span>+{m(normalTotal - baseTotal)}</span></div>}
         <NumField label={`Extra from your surplus (surplus now ${m(s.left)})`} value={plan.extra} onChange={n => setPlan({ extra: Math.max(0, n) })} step="50" />
@@ -104,7 +91,7 @@ function Setup({ state, set, c, goCompare }: { state: State; set: Setter; c: Com
       </div>
 
       <div className="card col">
-        <div className="label">3 · Which debt first?</div>
+        <div className="label">Which debt first?</div>
         <Seg orange value={priority} onChange={v => setPlan({ priority: v, customOrder: v === 'custom' && !plan.customOrder?.length ? order.map(l => l.id) : plan.customOrder })} options={[{ v: 'snowball', label: 'Snowball' }, { v: 'avalanche', label: 'Avalanche' }, { v: 'custom', label: 'My order' }]} />
         <div className="small">{PRIORITY_TEXT[priority]} "Speed up" accounts always come last.</div>
         {priority === 'custom' && order.map((l, i) => (
@@ -119,7 +106,7 @@ function Setup({ state, set, c, goCompare }: { state: State; set: Setter; c: Com
       </div>
 
       <div className="card col">
-        <div className="row"><div className="label">4 · Once-off payments</div><button type="button" className="link" onClick={() => setPlan({ onceOffs: [...onceOffs, { id: uid(), label: 'Bonus', amount: 0, date: new Date().toISOString().slice(0, 10) }] })}>+ Add</button></div>
+        <div className="row"><div className="label">Once-off payments (bonus, tax back)</div><button type="button" className="link" onClick={() => setPlan({ onceOffs: [...onceOffs, { id: uid(), label: 'Bonus', amount: 0, date: new Date().toISOString().slice(0, 10) }] })}>+ Add</button></div>
         {!onceOffs.length && <div className="small">A bonus, 13th cheque, tax refund or side-business profit? Add it with its date and it goes on the target debt.</div>}
         {onceOffs.map(o => (
           <div key={o.id} className="col" style={{ gap: 6, borderTop: '1px solid var(--line)', paddingTop: 8 }}>
@@ -153,7 +140,7 @@ function Setup({ state, set, c, goCompare }: { state: State; set: Setter; c: Com
   );
 }
 
-function CompareTab({ state, set, c, open }: { state: State; set: Setter; c: Compare; open: (id: string) => void }) {
+export function CompareTab({ state, set, c, open }: { state: State; set: Setter; c: Compare; open: (id: string) => void }) {
   const m = useMoney(state);
   const cycle = state.settings.cycle; const per = CYCLE_LABEL[cycle];
   const lines = linesFrom(state.accounts, cycle);
@@ -201,7 +188,6 @@ function CompareTab({ state, set, c, open }: { state: State; set: Setter; c: Com
         })}
         foot={<div className="small" style={{ padding: '6px 2px' }}><span style={{ color: 'var(--accent-text)' }}>Orange</span> = gets strike money · <span style={{ color: 'var(--green)' }}>green</span> = lowered or paid off sooner. Pays shown for the first pay day.</div>} />
 
-      <InAttack state={state} set={set} />
 
       {noApr.length > 0 && (
         <div className="card note col" style={{ gap: 6, fontSize: 14 }}>
@@ -229,7 +215,7 @@ function CompareTab({ state, set, c, open }: { state: State; set: Setter; c: Com
 }
 
 /** Plain switches per debt: is it in the attack, and may its payment be lowered? */
-function InAttack({ state, set }: { state: State; set: Setter }) {
+export function InAttack({ state, set }: { state: State; set: Setter }) {
   const m = useMoney(state);
   const debts = state.accounts.filter(a => a.kind === 'debt' && Math.abs(a.balance) > 0.005);
   const setRole = (a: Account, r: Role) => set(s => ({ ...s, accounts: s.accounts.map(x => x.id === a.id ? { ...x, ...rolePatch(r) } : x) }));
@@ -286,7 +272,7 @@ function CarIf({ state, set, a, c }: { state: State; set: Setter; a: Account; c:
   );
 }
 
-function Timeline({ state, c, when }: { state: State; c: Compare; when: (k: number) => string }) {
+export function Timeline({ state, c, when }: { state: State; c: Compare; when: (k: number) => string }) {
   const m = useMoney(state);
   const cycle = state.settings.cycle; const per = CYCLE_LABEL[cycle];
   const max = Math.max(...c.attack.ladder.map(l => l.power), 1);

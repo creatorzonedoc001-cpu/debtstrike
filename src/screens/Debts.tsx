@@ -36,7 +36,7 @@ export function payoffRows(state: State, mode: 'normal' | 'attack' = state.plan.
   return out.sort((x, y) => x.owe - y.owe);
 }
 
-export default function Debts({ state, set, open, update }: { state: State; set: Setter; open: (id: string) => void; update: () => void }) {
+export default function Debts({ state, set, open, update, embedded }: { state: State; set: Setter; open: (id: string) => void; update: () => void; embedded?: boolean }) {
   const m = useMoney(state);
   const cycle = state.settings.cycle; const per = CYCLE_LABEL[cycle];
   const attack = state.plan.active;
@@ -60,10 +60,11 @@ export default function Debts({ state, set, open, update }: { state: State; set:
 
   return (
     <>
-      <div className="page-head">
+      {!embedded && <div className="page-head">
         <div><h1>Debt payoff plan</h1><div className="sub">{attack ? 'Attack Mode amounts' : 'Normal amounts'} · per {per}</div></div>
         <div style={{ display: 'flex', gap: 8 }}><button type="button" className="btn dark small" onClick={update}>Update balances</button><button type="button" className="btn primary small" onClick={add}>+ Add debt</button></div>
-      </div>
+      </div>}
+      {embedded && <div className="sheet-title" style={{ marginTop: 6 }}><span>Debt payoff plan · {attack ? 'Attack' : 'Normal'}</span></div>}
       <SumBoxes items={[
         { label: 'Still owe', value: m(owe), sub: `${rows.length} debts` },
         { label: `Paying per ${per}`, value: m(paying), tone: 'accent' },

@@ -2,14 +2,15 @@ import { useState } from 'react';
 import type { Cycle, State } from '../types';
 import { receivedIn, viewWindow, type Window } from '../budget';
 import { build, type Row, type Section } from '../budgetModel';
-import { type Setter, useMoney } from '../ui';
+import { ModeSwitch, type Setter, useMoney } from '../ui';
+import { activateAttack, backToNormal } from '../parts';
 import { newAccount } from './Accounts';
 import IncomeCard from './Income';
 import { catOf } from '../spend';
 import { Diff, HBars, SheetTable, SumBoxes, type SRow } from '../sheet';
 
 type View = Cycle | 'year' | `m:${string}`;
-const VIEW_LABEL: Record<string, string> = { monthly: 'This month', weekly: 'This week', fortnightly: 'These 2 weeks', year: 'This year' };
+const VIEW_LABEL: Record<string, string> = { weekly: 'This week', fortnightly: 'These 2 weeks', monthly: 'This month', year: 'This year' };
 
 export function sectionTotals(secs: Section[]) {
   const t = (k: string, f: 'planned' | 'actual') => secs.find(s => s.key === k)!.rows.reduce((a, r) => a + (f === 'planned' ? r.planned : r.actual ?? (k === 'savings' || k === 'me' ? r.planned : 0)), 0);
@@ -23,13 +24,13 @@ export function sectionTotals(secs: Section[]) {
 }
 
 export default function Budget({ state, set, open, update }: { state: State; set: Setter; open: (id: string) => void; update: () => void }) {
-  const [view, setView] = useState<View>('monthly');
-  if (view === 'year') return <><BudgetHead state={state} view={view} setView={setView} update={update} /><YearView state={state} /></>;
+  const [view, setView] = useState<View>(state.settings.cycle);
+  if (view === 'year') return <><BudgetHead state={state} setS={set} view={view} setView={setView} update={update} /><YearView state={state} /></>;
   const isPast = view.startsWith('m:');
   const w = isPast ? monthWindow(+view.slice(2, 6), +view.slice(7, 9) - 1) : viewWindow(state, view as Cycle);
   return (
     <>
-      <BudgetHead state={state} view={view} setView={setView} update={update} w={w} />
+      <BudgetHead state={state} setS={set} view={view} setView={setView} update={update} w={w} />
       <MonthSheet state={state} set={set} open={open} view={isPast ? 'monthly' : view as Cycle} w={w} past={isPast} />
     </>
   );
@@ -62,10 +63,12 @@ export function MonthSheet({ state, set, open, view, w, past }: { state: State; 
     return ['Total', m(p), m(act), past ? <Diff v={income ? act - p : p - act} m={m} /> : m(open_)];
   };
   const incomeRows = sec('income').rows;
-  const billRows = sec('bills').rows;
+  const isIns = (r: Row) => { const a = state.accounts.find(x => x.id === r.accId); return !!a && /insur|assur|funeral|medical aid|cover/i.test(a.category + ' ' + a.name); };
+  const billRows = sec('bills').rows.filter(r => !isIns(r));
+  const insRows = sec('bills').rows.filter(isIns);
   const spendRows = [...sec('spending').rows, ...sec('me').rows];
   const debtRows = [...sec('debts').rows, ...sec('extra').rows.map(r => ({ ...r, name: '★ ' + r.name + ' · strike' }))];
-  const outRows = [...billRows, ...spendRows, ...sec('savings').rows, ...debtRows];
+  const outRows = [...billRows, ...insRows, ...spendRows, ...sec('savings').rows, ...debtRows];
   const gotIn = incomeRows.reduce((a, r) => a + (r.actual ?? 0), 0);
   const paidSoFar = outRows.reduce((a, r) => a + (r.actual ?? 0), 0);
   const stillToPay = outRows.reduce((a, r) => a + (r.actual === null ? r.planned : Math.max(0, r.planned - (r.actual ?? 0))), 0);
@@ -74,7 +77,7 @@ export function MonthSheet({ state, set, open, view, w, past }: { state: State; 
   const spentBars = [...billRows, ...sec('spending').rows].map(r => ({ label: r.name, value: (r.actual ?? 0) > 0 ? r.actual! : past ? 0 : r.planned, color: r.id.startsWith('cat:') ? catOf(r.id.slice(4)).color : '#38BDF8' })).sort((a, b) => b.value - a.value).slice(0, 12);
   const anyActual = outRows.some(r => (r.actual ?? 0) > 0);
   const sumOf = (rows: Row[]) => ({ p: rows.reduce((a, r) => a + r.planned, 0), a: rows.reduce((a, r) => a + (r.actual ?? 0), 0) });
-  const summary: [string, { p: number; a: number }, boolean][] = [['Money in', T.income, true], ['Bills', sumOf(billRows), false], ['Spending & me', sumOf(spendRows), false], ['Savings', T.savings, false], ['Debt payments', T.debts, false]];
+  const summary: [string, { p: number; a: number }, boolean][] = [['Money in', T.income, true], ['Bills', sumOf(billRows), false], ['Insurance', sumOf(insRows), false], ['Debts', T.debts, false], ['Savings & goals', T.savings, false], ['Spending & me', sumOf(spendRows), false]];
 
   return (
     <>
@@ -89,25 +92,26 @@ export function MonthSheet({ state, set, open, view, w, past }: { state: State; 
       <div className="sheet-grid">
         <SheetTable title="Money in" cols={[{ label: 'From' }, { label: 'Expected', right: true }, { label: 'Received', right: true }, { label: past ? 'Difference' : 'Still to come', right: true }]} rows={rowsOf(incomeRows, true)} total={tot(incomeRows, true)} empty="Add your income."
           action={!past ? <button type="button" className="link" onClick={() => setEditIncome(v => !v)}>{editIncome ? 'Done' : 'Edit / got paid'}</button> : undefined} />
-        <SheetTable title="Debt payments" cols={cols} rows={rowsOf(debtRows)} total={tot(debtRows)} empty="No debts." />
         {editIncome && <div style={{ gridColumn: '1 / -1' }}><IncomeCard state={state} set={set} view={view} /></div>}
         <SheetTable title="Bills" cols={cols} rows={rowsOf(billRows)} total={tot(billRows)} empty="No bills yet."
-          action={!past ? <button type="button" className="link" onClick={() => add('bill')}>+ Bill</button> : undefined} />
+          action={!past ? <button type="button" className="link" onClick={() => add('bill')}>+ Add line</button> : undefined} />
+        <SheetTable title="Insurance" cols={cols} rows={rowsOf(insRows)} total={tot(insRows)} empty="No insurance yet. Add it on Goals, savings & insurance." />
+        <SheetTable title={state.plan.active ? 'Debts · Attack amounts' : 'Debts'} cols={cols} rows={rowsOf(debtRows)} total={tot(debtRows)} empty="No debts." />
+        <SheetTable title="Savings & goals" cols={cols} rows={rowsOf(sec('savings').rows)} total={tot(sec('savings').rows)} empty="No savings yet. Add a goal (Goals, savings & insurance)." />
         <SheetTable title="Spending & me money" cols={cols} rows={rowsOf(spendRows)} total={tot(spendRows)} empty="Set budgets for groceries and fuel on the Spending page."
           action={!past ? <button type="button" className="link" onClick={() => add('nice')}>+ Nice-to-have</button> : undefined} />
-        <SheetTable title="Savings & goals" cols={cols} rows={rowsOf(sec('savings').rows)} total={tot(sec('savings').rows)} empty="No savings yet. Add a goal under More → Goals." />
-        {past ? (
-          <SheetTable title="Summary" cols={[{ label: '' }, { label: 'Planned', right: true }, { label: 'Actual', right: true }, { label: 'Difference', right: true }]}
-            rows={summary.map(([n, v, inc]) => ({ key: n, cells: [n, m(v.p), m(v.a), <Diff v={inc ? v.a - v.p : v.p - v.a} m={m} />] }))}
-            total={['Left over', m(T.left.p), m(T.left.a), <Diff v={T.left.a - T.left.p} m={m} />]}
-            foot={<div className="small" style={{ padding: '6px 2px' }}>Green = better than planned · Red = worse than planned.</div>} />
-        ) : (
-          <SheetTable title="Summary" cols={[{ label: '' }, { label: 'Plan', right: true }, { label: 'So far', right: true }, { label: 'Still to come', right: true }]}
-            rows={summary.map(([n, v]) => ({ key: n, cells: [n, m(v.p), m(v.a), m(Math.max(0, v.p - v.a))] }))}
-            total={['Left after everything', m(T.left.p), m(gotIn - paidSoFar), <strong style={{ color: left < -0.5 ? 'var(--neg)' : 'var(--green)' }}>{m(left)}</strong>]}
-            foot={<div className="small" style={{ padding: '6px 2px' }}>"So far" fills in when you tap Got paid, tap Paid on Pay day, log spending or import your statement.</div>} />
-        )}
       </div>
+      {past ? (
+        <SheetTable title="Summary" cols={[{ label: '' }, { label: 'Planned', right: true }, { label: 'Actual', right: true }, { label: 'Difference', right: true }]}
+          rows={summary.map(([n, v, inc]) => ({ key: n, cells: [n, m(v.p), m(v.a), <Diff v={inc ? v.a - v.p : v.p - v.a} m={m} />] }))}
+          total={['Left over', m(T.left.p), m(T.left.a), <Diff v={T.left.a - T.left.p} m={m} />]}
+          foot={<div className="small" style={{ padding: '6px 2px' }}>Green = better than planned · Red = worse than planned.</div>} />
+      ) : (
+        <SheetTable title="Summary" cols={[{ label: '' }, { label: 'Plan', right: true }, { label: 'So far', right: true }, { label: 'Still to come', right: true }]}
+          rows={summary.map(([n, v]) => ({ key: n, cells: [n, m(v.p), m(v.a), m(Math.max(0, v.p - v.a))] }))}
+          total={['Left after everything', m(T.left.p), m(gotIn - paidSoFar), <strong style={{ color: left < -0.5 ? 'var(--neg)' : 'var(--green)' }}>{m(left)}</strong>]}
+          foot={<div className="small" style={{ padding: '6px 2px' }}>"So far" fills in when you tap Got paid, tap Paid on Pay day, log spending or import your statement.</div>} />
+      )}
 
       <div className="sheet-grid">
         <HBars title={anyActual ? 'Where my money went' : 'Where my money will go'} items={spentBars} m={m} />
@@ -117,17 +121,18 @@ export function MonthSheet({ state, set, open, view, w, past }: { state: State; 
   );
 }
 
-function BudgetHead({ state, view, setView, update, w }: { state: State; view: View; setView: (v: View) => void; update: () => void; w?: Window }) {
+function BudgetHead({ state, setS, view, setView, update, w }: { state: State; setS: Setter; view: View; setView: (v: View) => void; update: () => void; w?: Window }) {
   const range = view === 'year' ? String(new Date().getFullYear()) : view === 'monthly' || view.startsWith('m:') ? w!.start.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : `${w!.start.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} – ${new Date(w!.end.getTime() - 86400000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`;
   return (
     <div className="page-head">
-      <div><h1>{view === 'year' ? 'My year' : view === 'weekly' ? 'My week' : view === 'fortnightly' ? 'My 2 weeks' : 'My month'}</h1><div className="sub">{range}{state.settings.name ? ` · ${state.settings.name}` : ''}</div></div>
+      <div><h1>Budget</h1><div className="sub">{range}{state.settings.name ? ` · ${state.settings.name}` : ''}</div></div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <label className="sr-only" htmlFor="bview">Show</label>
         <select id="bview" className="view-select" value={view} onChange={e => setView(e.target.value as View)}>
           {Object.keys(VIEW_LABEL).map(v => <option key={v} value={v}>{VIEW_LABEL[v]}</option>)}
           <optgroup label="Past months">{pastMonths(state).map(k => <option key={k} value={'m:' + k}>{new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</option>)}</optgroup>
         </select>
+        <ModeSwitch active={state.plan.active} onNormal={() => backToNormal(setS)} onAttack={() => activateAttack(state, setS)} />
         <button type="button" className="btn dark small" onClick={update}>Update balances</button>
       </div>
     </div>
@@ -182,7 +187,7 @@ export function monthWindow(y: number, i: number): Window {
 }
 
 /** Year: month by month (actual), money in vs out chart, spending by category per month. */
-function YearView({ state }: { state: State }) {
+export function YearView({ state }: { state: State }) {
   const m = useMoney(state);
   const y = new Date().getFullYear(); const nowM = new Date().getMonth();
   const months = Array.from({ length: 12 }, (_, i) => {

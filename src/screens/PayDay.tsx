@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import type { State } from '../types';
-import { applyPayment, isoDate, payItems, paymentsFor, undoPayment, type PayItem } from '../budget';
-import { RolePill, Sheet, type Setter, useMoney } from '../ui';
+import { applyPayment, countsInBudget, isoDate, payItems, paymentsFor, undoPayment, type PayItem } from '../budget';
+import { convert } from '../money';
+import { activateAttack, backToNormal } from '../parts';
+import { ModeSwitch, RolePill, Sheet, type Setter, TopBar, useMoney } from '../ui';
 
 const dLong = (d: Date) => d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 
@@ -56,6 +58,22 @@ export default function PayDay({ state, set, open }: { state: State; set: Setter
         <div className="bar"><div style={{ width: (total ? Math.min(100, paid / total * 100) : 0) + '%', background: 'var(--green)' }} /></div>
         {unpaid.length > 1 && <button type="button" className="btn soft" onClick={() => setAllAsk(true)}>Mark all {unpaid.length} paid</button>}
       </div>
+
+      {(() => {
+        const income = state.incomes.filter(countsInBudget).reduce((t, x) => t + convert(x.amount, x.freq, state.settings.cycle), 0);
+        const short = total - income;
+        if (short <= 0.5) return income > 0 ? <div className="small" style={{ color: 'var(--green)', fontWeight: 600 }}>✓ It fits: you get {m(income)}, this list is {m(total)}. {m(income - total)} left for food and fuel.</div> : null;
+        const ideas: string[] = [];
+        for (const i of list) if (i.group === 'debt' && (i.role === 'lower') && i.acc && i.acc.minimum > 0 && i.acc.minimum < due(i) - 0.5) ideas.push(`Pay the minimum on ${i.name}: R${Math.round(due(i) - i.acc.minimum)} less`);
+        for (const i of list) if (i.group === 'nice') ideas.push(`Skip ${i.name} this time: R${Math.round(due(i))}`);
+        return (
+          <div className="card col" style={{ gap: 6, borderColor: 'var(--neg)', background: 'var(--neg-bg)' }}>
+            <strong style={{ color: 'var(--neg)', fontSize: 16 }}>{m(short)} short on this pay day</strong>
+            <span className="small" style={{ lineHeight: 1.45 }}>You get {m(income)}, but this list is {m(total)}. Ways to make it fit (tap Paid and change the amount):</span>
+            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 14, lineHeight: 1.55 }}>{ideas.slice(0, 5).map(t => <li key={t}>{t}</li>)}{!ideas.length && <li>Phone the company first and ask to pay less this time. The rest moves to next week.</li>}</ul>
+          </div>
+        );
+      })()}
 
       {groups.map(([title, rows]) => rows.length > 0 && (
         <div key={title} className="card col" style={{ gap: 0, padding: '6px 16px' }}>
@@ -127,6 +145,16 @@ export default function PayDay({ state, set, open }: { state: State; set: Setter
         </Sheet>
       )}
       {toast && <div className="toast" role="status">{toast}</div>}
+    </>
+  );
+}
+
+/** Pay day as its own page (menu item). */
+export function PayDayPage({ state, set, open }: { state: State; set: Setter; open: (id: string) => void }) {
+  return (
+    <>
+      <TopBar title="Pay day" right={<ModeSwitch active={state.plan.active} onNormal={() => backToNormal(set)} onAttack={() => activateAttack(state, set)} />} />
+      <PayDay state={state} set={set} open={open} />
     </>
   );
 }

@@ -7,10 +7,11 @@ export type Setter = (fn: (s: State) => State) => void;
 export const SAFETY_LABEL: Record<Safety, string> = { flex: 'Flexible', under: 'Can go under', never: 'Never touch', fixed: 'Fixed' };
 
 export const ROLE_INFO: Record<Role, { label: string; short: string; text: string; color: string; icon: string }> = {
-  keep: { label: 'Keep normal', short: 'Keep normal', icon: '🛡', color: '#94A3B8', text: 'Never changed by Attack Mode. Always gets its normal payment, and it is not on the strike list. Good for a car, home loan or insurance.' },
-  lower: { label: 'Can lower', short: 'Can lower', icon: '⬇', color: '#38BDF8', text: 'Attack Mode may drop this payment to its minimum to free up money. When it is this account\'s turn, it gets the strike money.' },
-  strike: { label: 'Strike, don\'t lower', short: 'Strike', icon: '🎯', color: '#FF6A2B', text: 'Keeps its normal payment (never lowered). When it is its turn, it gets the strike money on top.' },
-  speed: { label: 'Speed up', short: 'Speed up', icon: '➕', color: '#34D399', text: 'Never lowered. You can add a fixed extra every pay day, and once the other debts are gone the rolled-over money goes here last.' },
+  lower: { label: 'Can lower', short: 'Can lower', icon: '⬇', color: '#FBBF24', text: 'Attack may pay less on this one (by an amount you choose, never below the minimum). The money saved goes to the target debt.' },
+  strike: { label: 'Normal, can take extra', short: 'Takes extra', icon: '🎯', color: '#FF6A2B', text: 'Keeps its normal payment. When it is its turn, it gets the extra money to finish sooner.' },
+  speed: { label: 'Fixed, extra at the end', short: 'Extra last', icon: '🚗', color: '#34D399', text: 'Its payment can\'t be lowered (like a car). Once the other debts are gone, all the rolled-over money goes here to finish it sooner.' },
+  fixed: { label: 'Fixed instalments', short: 'Fixed', icon: '🔒', color: '#38BDF8', text: 'Fixed amounts that can\'t change (like Payflex). It just gets paid as normal; when it finishes, its payment rolls on to the next debt.' },
+  keep: { label: 'Leave out of Attack', short: 'Left out', icon: '🛡', color: '#94A3B8', text: 'Never changed and never gets extra money. When it finishes, its payment is yours again.' },
 };
 export function RolePill({ role }: { role: Role }) {
   const r = ROLE_INFO[role];

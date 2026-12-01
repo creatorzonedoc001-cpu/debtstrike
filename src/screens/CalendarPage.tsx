@@ -1,10 +1,11 @@
 import { useState } from 'react';
+import { uid } from '../money';
 import type { State } from '../types';
 import { defaultPayDay, isoDate, payItems } from '../budget';
 import { type Setter, TopBar, useMoney } from '../ui';
 
-interface Ev { name: string; amount?: number; kind: 'pay' | 'bill' | 'debt' | 'goal' | 'once' | 'payday'; note?: string }
-const COLORS: Record<Ev['kind'], string> = { payday: 'var(--green)', bill: '#38BDF8', debt: 'var(--orange)', goal: '#A78BFA', once: 'var(--amber)', pay: '#94A3B8' };
+interface Ev { name: string; amount?: number; kind: 'pay' | 'bill' | 'debt' | 'goal' | 'once' | 'payday' | 'note'; note?: string; id?: string; done?: boolean }
+const COLORS: Record<Ev['kind'], string> = { payday: 'var(--green)', bill: '#38BDF8', debt: 'var(--orange)', goal: '#A78BFA', once: 'var(--amber)', pay: '#94A3B8', note: '#F472B6' };
 
 function isPayDay(state: State, d: Date) {
   const c = state.settings.cycle, pd = state.settings.payDay ?? defaultPayDay(c);
@@ -31,6 +32,7 @@ function eventsOn(state: State, d: Date): Ev[] {
   }
   for (const g of state.goals ?? []) if (g.date === iso) out.push({ name: `${g.name} needed`, amount: g.target, kind: 'goal' });
   for (const o of state.plan.onceOffs ?? []) if (o.date === iso) out.push({ name: o.label, amount: o.amount, kind: 'once' });
+  for (const r of state.reminders ?? []) if (r.date === iso) out.push({ name: r.text, amount: r.amount, kind: 'note', id: r.id, done: r.done });
   return out;
 }
 
@@ -50,6 +52,10 @@ function icsFor(state: State, m: (n: number) => string): string {
     const start = new Date(now.getFullYear(), now.getMonth(), Math.min(day, 28));
     add(`bill-${a.id}`, start, `Pay ${a.name} · ${m(a.payment)}`, `FREQ=MONTHLY;BYMONTHDAY=${day > 28 ? -1 : day}`, 'Reminder from DebtStrike. Open the app to tick it off.');
   }
+  for (const r of state.reminders ?? []) {
+    if (r.done || r.date < isoDate(now)) continue;
+    ev.push(['BEGIN:VEVENT', `UID:note-${r.id}@debtstrike`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${r.date.replace(/-/g, '')}`, `SUMMARY:${esc(r.text + (r.amount ? ' · ' + m(r.amount) : ''))}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(r.text)}`, 'TRIGGER:-PT15H', 'END:VALARM', 'END:VEVENT'].join('\r\n'));
+  }
   const c = state.settings.cycle, pd = state.settings.payDay ?? defaultPayDay(c);
   const { items } = payItems(state);
   const total = items.reduce((t, i) => t + (state.plan.active ? i.attack : i.normal), 0);
@@ -61,8 +67,13 @@ function icsFor(state: State, m: (n: number) => string): string {
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DebtStrike//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:DebtStrike bills', ...ev, 'END:VCALENDAR'].join('\r\n');
 }
 
-export default function CalendarPage({ state, close, open }: { state: State; set: Setter; close?: () => void; open: (id: string) => void }) {
+export default function CalendarPage({ state, set, close, open }: { state: State; set: Setter; close?: () => void; open: (id: string) => void }) {
   const m = useMoney(state);
+  const [note, setNote] = useState('');
+  const [noteAmt, setNoteAmt] = useState(0);
+  const addNote = () => { if (!note.trim()) return; set(s => ({ ...s, reminders: [...(s.reminders ?? []), { id: uid(), date: sel, text: note.trim(), amount: noteAmt > 0 ? noteAmt : undefined }] })); setNote(''); setNoteAmt(0); };
+  const toggleNote = (id: string) => set(s => ({ ...s, reminders: (s.reminders ?? []).map(r => r.id === id ? { ...r, done: !r.done } : r) }));
+  const delNote = (id: string) => set(s => ({ ...s, reminders: (s.reminders ?? []).filter(r => r.id !== id) }));
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [sel, setSel] = useState(() => isoDate(new Date()));
   const first = (month.getDay() + 6) % 7; // Monday first
@@ -82,7 +93,7 @@ export default function CalendarPage({ state, close, open }: { state: State; set
 
   return (
     <>
-      <TopBar title="Bill calendar" onBack={close} />
+      <TopBar title="Calendar" onBack={close} />
       <div className="card col" style={{ gap: 10 }}>
         <div className="row">
           <button type="button" className="icon-btn" style={{ background: 'var(--s2)' }} aria-label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>‹</button>
@@ -102,13 +113,21 @@ export default function CalendarPage({ state, close, open }: { state: State; set
             );
           })}
         </div>
-        <div className="row small" style={{ justifyContent: 'flex-start', gap: 12, flexWrap: 'wrap' }}>{([['payday', 'Pay day'], ['bill', 'Bill'], ['debt', 'Debt'], ['goal', 'Goal'], ['once', 'Once-off']] as [Ev['kind'], string][]).map(([k, l]) => <span key={k} style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}><i style={{ width: 8, height: 8, borderRadius: 4, background: COLORS[k], display: 'inline-block' }} />{l}</span>)}</div>
+        <div className="row small" style={{ justifyContent: 'flex-start', gap: 12, flexWrap: 'wrap' }}>{([['payday', 'Pay day'], ['bill', 'Bill'], ['debt', 'Debt'], ['goal', 'Goal'], ['once', 'Once-off'], ['note', 'Reminder']] as [Ev['kind'], string][]).map(([k, l]) => <span key={k} style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}><i style={{ width: 8, height: 8, borderRadius: 4, background: COLORS[k], display: 'inline-block' }} />{l}</span>)}</div>
       </div>
 
       <div className="card col" style={{ gap: 0 }}>
         <div className="label" style={{ paddingBottom: 6 }}>{selDate.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
         {!selEv.length && <div className="small">Nothing due.</div>}
-        {selEv.map((e, i) => <div key={i} className="row" style={{ borderTop: '1px solid var(--line)', padding: '8px 0', fontSize: 14 }}><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><i style={{ width: 10, height: 10, borderRadius: 5, background: COLORS[e.kind], display: 'inline-block' }} />{e.name}{e.note ? <span className="small" style={{ color: 'var(--amber)' }}> · {e.note}</span> : null}</span>{e.amount ? <strong>{m(e.amount)}</strong> : null}</div>)}
+        {selEv.map((e, i) => <div key={i} className="row" style={{ borderTop: '1px solid var(--line)', padding: '8px 0', fontSize: 14 }}><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>{e.kind === 'note' ? <input type="checkbox" checked={!!e.done} onChange={() => toggleNote(e.id!)} aria-label={`Done: ${e.name}`} style={{ width: 18, height: 18, accentColor: 'var(--orange)' }} /> : <i style={{ width: 10, height: 10, borderRadius: 5, background: COLORS[e.kind], display: 'inline-block' }} />}<span className={e.done ? 'struck' : ''}>{e.name}</span>{e.note ? <span className="small" style={{ color: 'var(--amber)' }}> · {e.note}</span> : null}</span><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>{e.amount ? <strong>{m(e.amount)}</strong> : null}{e.kind === 'note' && <button type="button" className="icon-btn" aria-label="Delete reminder" style={{ width: 30, height: 30, color: 'var(--mu)' }} onClick={() => delNote(e.id!)}>×</button>}</span></div>)}
+        <div className="col" style={{ gap: 8, borderTop: '1px solid var(--line)', paddingTop: 10, marginTop: 4 }}>
+          <div className="label">Add a reminder for this day</div>
+          <div className="row" style={{ gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <label className="field" style={{ flex: 2, minWidth: 180 }}>What<input value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Cancel Adobe, phone Capitec" onKeyDown={e => { if (e.key === 'Enter') addNote(); }} /></label>
+            <label className="field" style={{ flex: 1, minWidth: 100 }}>Amount (optional)<input type="number" inputMode="decimal" value={noteAmt || ''} onChange={e => setNoteAmt(parseFloat(e.target.value) || 0)} /></label>
+            <button type="button" className="btn primary" disabled={!note.trim()} onClick={addNote}>Add</button>
+          </div>
+        </div>
       </div>
 
       <div className="card col" style={{ gap: 0 }}>
@@ -127,7 +146,7 @@ export default function CalendarPage({ state, close, open }: { state: State; set
 
       <div className="card col" style={{ gap: 8 }}>
         <div className="label">Reminders on your phone</div>
-        <div style={{ fontSize: 14, lineHeight: 1.5 }}>Add your bill due days and pay day to your phone's own calendar. You get a reminder the evening before, even when the app is closed.</div>
+        <div style={{ fontSize: 14, lineHeight: 1.5 }}>Add your bill due days, pay day and your reminders to your phone's own calendar. You get a reminder the evening before, even when the app is closed.</div>
         <button type="button" className="btn primary" onClick={download}>Add reminders to my calendar</button>
         <div className="small">Downloads a calendar file: open it and tap "Add all". When bills change, add it again.</div>
       </div>

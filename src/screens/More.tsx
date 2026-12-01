@@ -14,7 +14,7 @@ import type { Accent } from '../types';
 
 const ACCENTS: [Accent, string, string][] = [['orange', 'Strike orange', '#FF6A2B'], ['blue', 'Ocean blue', '#3B82F6'], ['green', 'Money green', '#10B981'], ['purple', 'Royal purple', '#8B5CF6'], ['pink', 'Rose', '#EC4899']];
 
-export const VERSION = '0.8.0';
+export const VERSION = '0.9.0';
 const LANGS = [['en', 'English'], ['af', 'Afrikaans'], ['es', 'Español'], ['pt', 'Português'], ['fr', 'Français'], ['de', 'Deutsch'], ['hi', 'हिन्दी'], ['id', 'Bahasa Indonesia'], ['ar', 'العربية'], ['sw', 'Kiswahili'], ['zu', 'isiZulu']];
 
 export default function More({ state, set, close, email, sync, replace }: { state: State; set: Setter; close: () => void; email: string; sync: { status: SyncStatus; syncNow: () => void }; replace: (s: State) => void }) {

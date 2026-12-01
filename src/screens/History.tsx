@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import type { State } from '../types';
-import { type Setter, TopBar, useMoney } from '../ui';
+import { Sheet, type Setter, TopBar, useMoney } from '../ui';
 import { SheetTable } from '../sheet';
 import { catOf } from '../spend';
-import { MonthSheet, monthWindow } from './Budget';
+import { MonthSheet, YearView, monthWindow, pastMonths } from './Budget';
 
 const dShort = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
@@ -15,12 +15,11 @@ function balanceOn(h: { date: string; balance: number }[], iso: string, fallback
 }
 
 /** History: pick a month and see what you paid where, what you spent and what came in. */
-export default function History({ state, set, open, close }: { state: State; set: Setter; open: (id: string) => void; close?: () => void }) {
+function MonthDetail({ state, set, open, ym, close }: { state: State; set: Setter; open: (id: string) => void; ym: string; close: () => void }) {
   const m = useMoney(state);
   const dates = [...(state.payments ?? []).map(p => p.date), ...(state.spends ?? []).map(s => s.date), ...state.incomes.flatMap(i => (i.received ?? []).map(r => r.date)), ...state.accounts.flatMap(a => a.history.map(h => h.date))];
   const now = new Date(); const cur = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const months = [...new Set([cur, ...dates.map(d => d.slice(0, 7))])].sort().reverse();
-  const [ym, setYm] = useState(cur);
+  void dates;
   const [y, mo] = ym.split('-').map(Number);
   const w = monthWindow(y, mo - 1);
   const inM = (d: string) => d >= w.startIso && d < w.endIso;
@@ -42,7 +41,8 @@ export default function History({ state, set, open, close }: { state: State; set
 
   return (
     <>
-      <TopBar title="History" onBack={close} right={<select className="view-select" aria-label="Month" value={ym} onChange={e => setYm(e.target.value)}>{months.map(k => <option key={k} value={k}>{monthName(k)}</option>)}</select>} />
+      <div className="no-print"><TopBar title={`Preview · ${monthName(ym)}`} onBack={close} right={<button type="button" className="btn primary small" onClick={() => window.print()}>Download PDF</button>} /></div>
+      <div className="print-head"><div className="display" style={{ fontSize: 26, fontWeight: 700 }}>DebtStrike · {monthName(ym)}</div><div className="small">{state.settings.name ? state.settings.name + ' · ' : ''}printed {new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</div></div>
       <MonthSheet state={state} set={set} open={open} view="monthly" w={w} past={ym !== cur} />
       <div className="sheet-title" style={{ marginTop: 8 }}><span>The details for {monthName(ym)}</span></div>
       <div className="sheet-grid">
@@ -62,6 +62,32 @@ export default function History({ state, set, open, close }: { state: State; set
         <SheetTable title="Money in" cols={[{ label: 'Date' }, { label: 'From' }, { label: 'Amount', right: true }]}
           rows={got.map((g, i) => ({ key: g.date + i, cells: [dShort(g.date), g.name, m(g.amount)] }))} total={['', 'Total', m(tIn)]} empty="Tap “Got paid” on your income (Budget) to record money in." />
       </div>
+    </>
+  );
+}
+
+/** History: the year at a glance, and "Download history" for any month (preview, then save as PDF). */
+export default function History({ state, set, open }: { state: State; set: Setter; open: (id: string) => void }) {
+  const now = new Date(); const cur = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const [asking, setAsking] = useState(false);
+  const [pick, setPick] = useState(cur);
+  const [preview, setPreview] = useState<string | null>(null);
+  const months = [cur, ...pastMonths(state)];
+  const monthName = (k: string) => new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  if (preview) return <MonthDetail state={state} set={set} open={open} ym={preview} close={() => setPreview(null)} />;
+  return (
+    <>
+      <TopBar title={`History · ${now.getFullYear()}`} right={<button type="button" className="btn primary small" onClick={() => setAsking(true)}>Download history</button>} />
+      <YearView state={state} />
+      {asking && (
+        <Sheet label="Download history" onClose={() => setAsking(false)}>
+          <div className="display" style={{ fontSize: 22, fontWeight: 700 }}>Which month?</div>
+          <select className="view-select" style={{ minHeight: 48, fontSize: 16 }} value={pick} onChange={e => setPick(e.target.value)} aria-label="Month">{months.map(k => <option key={k} value={k}>{monthName(k)}</option>)}</select>
+          <div className="small">You'll see the month in the Budget layout first. Then tap Download PDF (choose "Save as PDF" as the printer).</div>
+          <button type="button" className="btn primary full" onClick={() => { setPreview(pick); setAsking(false); window.scrollTo(0, 0); }}>Preview</button>
+          <button type="button" className="btn ghost full" onClick={() => setAsking(false)}>Cancel</button>
+        </Sheet>
+      )}
     </>
   );
 }
