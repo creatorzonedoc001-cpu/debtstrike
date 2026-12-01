@@ -118,10 +118,14 @@ export function periodKey(cycle: Cycle, d = new Date()): string {
 export function activateAttack(state: State, set: Setter) {
   const lines = linesFromState(state);
   if (!lines.length) { alert('Add a debt with a balance first (Debts tab).'); return; }
-  if (!confirm('Switch to Attack Mode?\n\nYour pay day list changes to the Attack amounts. "Keep normal" accounts stay the same. You can go back to Normal any time.')) return;
   set(st => ({ ...st, plan: { ...st.plan, active: true, startedAt: new Date().toISOString(), startTotal: lines.reduce((t, l) => t + l.balance, 0), startBalances: Object.fromEntries(lines.map(l => [l.id, l.balance])) } }));
+  toast('Attack Mode on: pay day now shows the Attack amounts.');
 }
 export function backToNormal(set: Setter) {
-  if (confirm('Go back to Normal mode?\n\nNormal payments come back on your pay day list. Paid-off debts stay paid off, and your plan settings are kept.')) set(st => ({ ...st, plan: { ...st.plan, active: false } }));
+  set(st => ({ ...st, plan: { ...st.plan, active: false } }));
+  toast('Normal mode: your normal payments are back on the pay day list.');
 }
 function linesFromState(state: State) { return linesFrom(state.accounts, state.settings.cycle); }
+
+/** Small message at the bottom of the screen (shown by App). */
+export function toast(text: string) { window.dispatchEvent(new CustomEvent('ds-toast', { detail: text })); }

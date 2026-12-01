@@ -61,6 +61,8 @@ export default function App() {
   const [updating, setUpdating] = useState(false);
   const [spending, setSpending] = useState(false);
   const [party, setParty] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState('');
+  useEffect(() => { let t = 0; const on = (e: Event) => { setToastMsg((e as CustomEvent).detail); clearTimeout(t); t = window.setTimeout(() => setToastMsg(''), 3200); }; window.addEventListener('ds-toast', on); return () => window.removeEventListener('ds-toast', on); }, []);
   const theme = state.settings.theme ?? 'dark';
   const accent = state.settings.accent ?? 'orange';
   useEffect(() => { document.documentElement.dataset.theme = theme; document.documentElement.dataset.accent = accent; document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme === 'dark' ? '#0B1220' : '#F4F6FA'); }, [theme, accent]);
@@ -141,6 +143,7 @@ export default function App() {
           })}
         </div>
       </nav>
+      {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
       {spending && <Sheet label="I spent" onClose={() => setSpending(false)}><div className="display" style={{ fontSize: 22, fontWeight: 700 }}>I spent…</div><QuickSpend state={state} set={set} done={() => setSpending(false)} /></Sheet>}
       {partyAcc && pc && (
         <Sheet label="Paid off" onClose={() => setParty(null)}>

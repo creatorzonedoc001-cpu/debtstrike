@@ -1,5 +1,5 @@
 import type { State } from '../types';
-import { payItems, planCompare, summary } from '../budget';
+import { payItems, planCompare, summary, type PayItem } from '../budget';
 import { roleOf, shortLabel, stepDate } from '../engine';
 import { CYCLE_LABEL, moneyShort } from '../money';
 import { ModeSwitch, useMoney, type Setter } from '../ui';
@@ -47,6 +47,9 @@ export default function Home({ state, set, go, open, update, spend }: { state: S
   const firstGone = Object.entries(sim.clear).sort((a, b) => a[1] - b[1])[0];
   const firstGoneName = firstGone ? lines.find(l => l.id === firstGone[0])?.name : null;
   const empty = debts.length === 0 && state.incomes.length === 0;
+  const pd = payItems(state);
+  const pay = Object.fromEntries(pd.items.map(i => [i.id, i]));
+  const payWhen = pd.win.start.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 
   if (empty) return <Welcome go={go} name={state.settings.name} />;
 
@@ -104,9 +107,9 @@ export default function Home({ state, set, go, open, update, spend }: { state: S
       {open_.length > 0 && (
         <div className="dash-row">
           <div className="card col" style={{ gap: 4 }}>
-            <div className="row"><div className="label">Your debts</div><span className="small">smallest first</span></div>
+            <div className="row"><div className="label">Your debts</div><span className="small">{state.plan.active ? <strong style={{ color: 'var(--accent-text)' }}>Attack amounts</strong> : 'Normal amounts'} · smallest first</span></div>
             <table className="dtable">
-              <thead><tr><th>Debt</th><th className="hide-sm">Category</th><th className="r">Balance</th><th className="r hide-sm">Rate</th><th className="hide-sm">Progress</th><th className="r">Gone</th></tr></thead>
+              <thead><tr><th>Debt</th><th className="hide-sm">Category</th><th className="r">Balance</th><th className="r" title={"Pay day " + payWhen}>Pay now</th><th className="r hide-sm">Rate</th><th className="hide-sm">Progress</th><th className="r">Gone</th></tr></thead>
               <tbody>
                 {open_.map(a => {
                   const col = lineColors[a.id] ?? '#94A3B8'; const b = baseOf(a); const p = b ? (b - Math.abs(a.balance)) / b : 0; const k = sim.clear[a.id];
@@ -115,6 +118,7 @@ export default function Home({ state, set, go, open, update, spend }: { state: S
                       <td><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><span className="dot" style={{ background: col }} /><strong>{a.name}</strong></span></td>
                       <td className="hide-sm"><span className="pill" style={{ background: catColors[a.category] + '26', color: catColors[a.category] }}>{a.category}</span></td>
                       <td className="r"><span className="bal">{m(Math.abs(a.balance))}</span></td>
+                      <td className="r"><PayCell it={pay[a.id]} attack={state.plan.active} m={m} /></td>
                       <td className="r hide-sm small">{a.apr ? a.apr + '%' : '—'}</td>
                       <td className="hide-sm" style={{ width: 130 }}><div className="bar" style={{ height: 7 }}><div style={{ width: Math.max(2, p * 100) + '%', background: col }} /></div><div className="small">{Math.round(p * 100)}% paid</div></td>
                       <td className="r" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{k ? shortLabel(k, cycle) : roleOf(a) === 'keep' ? 'keep normal' : '—'}</td>
@@ -138,6 +142,19 @@ export default function Home({ state, set, go, open, update, spend }: { state: S
         <SuggestionList items={tips} max={3} />
       </div>
     </>
+  );
+}
+
+function PayCell({ it, attack, m }: { it?: PayItem; attack: boolean; m: (n: number) => string }) {
+  if (!it) return <span className="small">—</span>;
+  const amt = attack ? it.attack : it.normal;
+  const diff = it.attack - it.normal;
+  if (amt <= 0.005) return <span className="small">{it.dueOn ? 'due ' + it.dueOn.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '—'}</span>;
+  return (
+    <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', lineHeight: 1.2 }}>
+      <strong style={{ color: attack && diff > 0.5 ? 'var(--accent-text)' : undefined, whiteSpace: 'nowrap' }}>{it.paid >= amt - 0.5 && it.paid > 0 ? '✓ ' : ''}{m(amt)}</strong>
+      {attack && Math.abs(diff) > 0.5 && <span className="small" style={{ whiteSpace: 'nowrap' }}><span className="struck-amt">{m(it.normal)}</span> {diff > 0 ? '+strike' : 'lowered'}</span>}
+    </span>
   );
 }
 
