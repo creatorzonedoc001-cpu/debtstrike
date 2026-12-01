@@ -37,7 +37,7 @@ export function safeToSpend(state: State, today = new Date()) {
   const win = payWindow(cycle, state.settings.payDay, today);
   const income = state.incomes.filter(i => (i.kind ?? 'fixed') === 'fixed' ? i.count !== false : !!i.count).reduce((t, i) => t + convert(i.amount, i.freq, cycle), 0);
   const attack = state.plan.active;
-  const { items } = payItems(state, today);
+  const { items } = payItems(state, today, 'current');
   const bills = items.reduce((t, i) => t + (attack ? i.attack : i.normal), 0);
   const goals = goalsPerCycle(state);
   const sinking = state.settings.sinking || 0;

@@ -15,6 +15,7 @@ import SpendPage, { QuickSpend } from './screens/Spend';
 import Goals from './screens/Goals';
 import CalendarPage from './screens/CalendarPage';
 import Report from './screens/Report';
+import History from './screens/History';
 import MoreMenu, { type Page } from './screens/MoreMenu';
 import { UpdateBanner } from './update';
 import type { Session } from '@supabase/supabase-js';
@@ -27,11 +28,11 @@ import { stepLabel } from './engine';
 
 type Tab = 'home' | 'plan' | 'budget' | 'spend' | 'more';
 const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'home', label: 'Home', icon: 'home' }, { id: 'plan', label: 'Plan', icon: 'plan' }, { id: 'budget', label: 'Budget', icon: 'budget' }, { id: 'spend', label: 'Spending', icon: 'cart' }, { id: 'more', label: 'More', icon: 'more' },
+  { id: 'home', label: 'Home', icon: 'home' }, { id: 'plan', label: 'Plan', icon: 'plan' }, { id: 'budget', label: 'My month', icon: 'budget' }, { id: 'spend', label: 'Spending', icon: 'cart' }, { id: 'more', label: 'More', icon: 'more' },
 ];
 const SIDE: { id: Tab | Page; label: string; icon: string }[] = [
-  { id: 'home', label: 'Dashboard', icon: 'home' }, { id: 'plan', label: 'Plan & pay day', icon: 'plan' }, { id: 'budget', label: 'Budget', icon: 'budget' }, { id: 'spend', label: 'Spending', icon: 'cart' },
-  { id: 'debts', label: 'Debts', icon: 'debts' }, { id: 'goals', label: 'Goals & net worth', icon: 'goal' }, { id: 'calendar', label: 'Bill calendar', icon: 'cal' }, { id: 'report', label: 'Report', icon: 'report' }, { id: 'settings', label: 'Settings', icon: 'settings' },
+  { id: 'home', label: 'Dashboard', icon: 'home' }, { id: 'plan', label: 'Plan & pay day', icon: 'plan' }, { id: 'budget', label: 'My month (budget)', icon: 'budget' }, { id: 'spend', label: 'Spending', icon: 'cart' },
+  { id: 'debts', label: 'Debt payoff plan', icon: 'debts' }, { id: 'history', label: 'History', icon: 'track' }, { id: 'goals', label: 'Goals & net worth', icon: 'goal' }, { id: 'calendar', label: 'Bill calendar', icon: 'cal' }, { id: 'report', label: 'Report', icon: 'report' }, { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
 const STATUS_TEXT: Record<SyncStatus, string> = { offline: 'Offline · saved on device', syncing: 'Syncing…', synced: 'Synced', error: 'Sync problem · tap Settings', 'signed-out': 'Signed out' };
@@ -101,6 +102,7 @@ export default function App() {
   else if (page === 'debts') body = <Debts state={state} set={set} open={open} update={update} />;
   else if (page === 'goals') body = <Goals state={state} set={set} close={closePage} />;
   else if (page === 'calendar') body = <CalendarPage state={state} set={set} close={closePage} open={open} />;
+  else if (page === 'history') body = <History state={state} set={set} open={open} close={closePage} />;
   else if (page === 'report') body = <Report state={state} set={set} close={closePage} />;
   else if (page === 'spend') body = <SpendPage state={state} set={set} close={closePage} />;
   else if (tab === 'home') body = <Home state={state} set={set} go={go} open={open} update={update} spend={() => setSpending(true)} />;
@@ -109,7 +111,7 @@ export default function App() {
   else if (tab === 'spend') body = <SpendPage state={state} set={set} />;
   else body = <MoreMenu state={state} go={goPage} />;
 
-  const wide = (tab === 'home' || tab === 'budget') && !page && !editing && !updating;
+  const wide = ((tab === 'home' || tab === 'budget' || tab === 'plan') && !page || page === 'debts' || page === 'history' || page === 'goals') && !editing && !updating;
   const initial = (state.settings.name || 'Me').trim().charAt(0).toUpperCase();
   const curSide = editing || updating ? null : page ?? tab;
   const partyAcc = party ? state.accounts.find(a => a.id === party) : null;

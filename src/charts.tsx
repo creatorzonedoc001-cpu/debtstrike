@@ -63,7 +63,7 @@ export function PayoffChart({ normal, attack, labelAt, fmt, startTotal }: { norm
   const first = start;
   const ticks = [0, Math.round(n / 2), n];
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Debt left over time: Normal versus Attack">
+    <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ maxWidth: 560, display: 'block', margin: '0 auto' }} role="img" aria-label="Debt left over time: Normal versus Attack">
       {[0, 0.5, 1].map(f => <line key={f} x1={L} x2={W - R} y1={T + f * (H - T - B)} y2={T + f * (H - T - B)} stroke="var(--line)" />)}
       <path d={path(normal, first)} fill="none" stroke="#94A3B8" strokeWidth="2.5" strokeDasharray="5 4" />
       <path d={path(attack, first)} fill="none" stroke="#FF6A2B" strokeWidth="3" strokeLinejoin="round" />

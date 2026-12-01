@@ -4,6 +4,7 @@ import { CYCLE_LABEL, uid } from '../money';
 import { isoDate } from '../budget';
 import { NumField, Sheet, type Setter, TopBar, useMoney } from '../ui';
 import { Ring } from '../charts';
+import { SheetTable } from '../sheet';
 
 const ICONS = ['🎯', '🎄', '🎒', '🚗', '🏠', '🛟', '✈️', '🎁', '💍', '📱'];
 
@@ -49,6 +50,11 @@ export default function Goals({ state, set, close }: { state: State; set: Setter
             ))}
           </div>
         </div>
+      )}
+      {goals.length > 0 && (
+        <SheetTable title="Savings goals" cols={[{ label: 'Goal' }, { label: 'Target', right: true }, { label: 'Saved', right: true }, { label: 'Progress', right: true }, { label: 'Still needed', right: true, hideSm: true }, { label: 'Want it by', right: true, hideSm: true }, { label: `Save / ${per}`, right: true }]}
+          rows={goals.map(g => ({ key: g.id, onClick: () => setEdit(g), cells: [<span>{g.icon} <strong>{g.name}</strong></span>, m(g.target), m(g.saved), <strong style={{ color: g.saved >= g.target ? 'var(--green)' : undefined }}>{Math.round(Math.min(1, g.saved / (g.target || 1)) * 100)}%</strong>, m(Math.max(0, g.target - g.saved)), g.date ? new Date(g.date).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : '–', g.perPay ? m(g.perPay) : g.date ? <span style={{ color: 'var(--amber)' }}>{m(needPer(g))}?</span> : '–'] }))}
+          total={['Total', m(goals.reduce((t, g) => t + g.target, 0)), m(goals.reduce((t, g) => t + g.saved, 0)), Math.round(goals.reduce((t, g) => t + g.saved, 0) / (goals.reduce((t, g) => t + g.target, 0) || 1) * 100) + '%', m(goals.reduce((t, g) => t + Math.max(0, g.target - g.saved), 0)), '', m(goals.reduce((t, g) => t + (g.perPay ?? 0), 0))]} />
       )}
       <div className="grid-goals">
         {goals.map(g => {

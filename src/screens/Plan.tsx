@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import type { Account, Level, Priority, Role, State } from '../types';
 import { compare, durationLabel, linesFrom, minFor, roleOf, rolePatch, stepDate, stepLabel, type Compare } from '../engine';
-import { CYCLE_LABEL, convert, uid } from '../money';
+import { CYCLE_LABEL, uid } from '../money';
 import { planCompare, planExtra, planOpts, summary } from '../budget';
-import { ModeSwitch, NumField, ROLE_INFO, Seg, type Setter, Switch, TopBar, useMoney } from '../ui';
+import { ModeSwitch, NumField, Seg, type Setter, Switch, TopBar, useMoney } from '../ui';
 import { PayoffChart } from '../charts';
 import { SuggestionList, activateAttack, backToNormal, suggestions } from '../parts';
 import PayDay from './PayDay';
+import { SheetTable } from '../sheet';
+import { payoffRows } from './Debts';
 
 const LEVEL_TEXT: Record<Level, { title: string; text: string }> = {
   help: { title: 'Help · gentle', text: '"Can lower" accounts drop halfway to their minimum. Everything else stays normal. Low risk.' },
@@ -30,11 +32,11 @@ export default function Plan({ state, set, open }: { state: State; set: Setter; 
   return (
     <>
       <TopBar title="Plan" right={<ModeSwitch active={active} onNormal={() => backToNormal(set)} onAttack={() => activateAttack(state, set)} />} />
-      <div className="tabbar" role="group" aria-label="Plan sections">
-        {([['payday', 'Pay day'], ['plan', 'Attack setup'], ['compare', 'Normal vs Attack'], ['timeline', 'Timeline']] as [Tab, string][]).map(([v, l]) =>
-          <button key={v} type="button" aria-pressed={tab === v} onClick={() => setTab(v)}>{l}</button>)}
+      <div className="big-tabs" role="tablist" aria-label="Plan sections">
+        {([['payday', 'Pay day', 'what to pay'], ['compare', 'Normal vs Attack', 'see the difference'], ['plan', 'Attack settings', 'how hard, extra, order'], ['timeline', 'Timeline', 'when each is gone']] as [Tab, string, string][]).map(([v, l, sub]) =>
+          <button key={v} type="button" role="tab" aria-selected={tab === v} onClick={() => setTab(v)}><strong>{l}</strong><span>{sub}</span></button>)}
       </div>
-      {tab === 'payday' && <PayDay state={state} set={set} open={open} compact />}
+      {tab === 'payday' && <PayDay state={state} set={set} open={open} />}
       {tab !== 'payday' && !lines.length && <div className="card">Add a debt with a balance on the Debts tab, then come back here.</div>}
       {tab === 'plan' && lines.length > 0 && <Setup state={state} set={set} c={c} goCompare={() => setTab('compare')} />}
       {tab === 'compare' && lines.length > 0 && <CompareTab state={state} set={set} c={c} open={open} />}
@@ -51,9 +53,7 @@ function Setup({ state, set, c, goCompare }: { state: State; set: Setter; c: Com
   const priority = plan.priority ?? 'snowball';
   const lines = linesFrom(state.accounts, cycle);
   const nice = state.accounts.filter(a => a.kind === 'nice');
-  const debts = state.accounts.filter(a => a.kind === 'debt' && Math.abs(a.balance) > 0.005);
   const setPlan = (p: Partial<State['plan']>) => set(s => ({ ...s, plan: { ...s.plan, ...p } }));
-  const setRole = (a: Account, r: Role) => set(s => ({ ...s, accounts: s.accounts.map(x => x.id === a.id ? { ...x, ...rolePatch(r) } : x) }));
   const s = summary(state);
   const tips = suggestions(state, lines, c, set, n => m(n));
   const onceOffs = plan.onceOffs ?? [];
@@ -65,11 +65,6 @@ function Setup({ state, set, c, goCompare }: { state: State; set: Setter; c: Com
   const order = plan.customOrder?.length ? [...lines].sort((a, b) => { const ia = plan.customOrder!.indexOf(a.id), ib = plan.customOrder!.indexOf(b.id); return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib); }) : [...lines].sort((a, b) => a.balance - b.balance);
   const move = (i: number, d: number) => { const ids = order.map(l => l.id); const j = i + d; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; setPlan({ customOrder: ids, priority: 'custom' }); };
   const payOrder = [...lines].sort((a, b) => (c.attack.clear[a.id] ?? 1e9) - (c.attack.clear[b.id] ?? 1e9));
-  const amountAt = (a: Account) => {
-    const l = lines.find(x => x.id === a.id);
-    const normal = convert(a.payment, a.paymentFreq, cycle);
-    return { normal, now: l ? minFor(l, plan.level, 1) : normal, later: l && plan.level === 'extreme' && l.floor < l.min ? l.min : null };
-  };
 
   return (
     <>
@@ -85,23 +80,7 @@ function Setup({ state, set, c, goCompare }: { state: State; set: Setter; c: Com
         <div className="label">1 · How hard?</div>
         <Seg orange value={plan.level} onChange={v => setPlan({ level: v })} options={[{ v: 'help', label: 'Help' }, { v: 'attack', label: 'Attack' }, { v: 'extreme', label: 'Extreme' }]} />
         <div style={{ fontSize: 14, lineHeight: 1.45 }}><strong>{LEVEL_TEXT[plan.level].title}.</strong> {LEVEL_TEXT[plan.level].text}</div>
-        <div className="label" style={{ marginTop: 6 }}>What happens to each account</div>
-        <div className="small">Change what Attack Mode may do to an account right here.</div>
-        {debts.map(a => {
-          const r = roleOf(a); const x = amountAt(a); const changed = Math.abs(x.now - x.normal) > 0.5;
-          return (
-            <div key={a.id} className="col" style={{ gap: 6, borderTop: '1px solid var(--line)', paddingTop: 10 }}>
-              <div className="row" style={{ alignItems: 'flex-start' }}>
-                <span style={{ minWidth: 0 }}><strong style={{ fontSize: 15 }}>{a.name}</strong><div className="small">owe {m(Math.abs(a.balance))}</div></span>
-                <span style={{ textAlign: 'right', fontSize: 14 }}>{changed ? <><span className="struck-amt small">{m(x.normal)}</span> → <strong>{m(x.now)}</strong></> : <strong>{m(x.normal)}</strong>}<div className="small">per {per}{x.later !== null ? `, then ${m(x.later)}` : ''}{r === 'keep' ? ' · never changes' : ''}</div></span>
-              </div>
-              <select aria-label={`What Attack Mode may do to ${a.name}`} value={r} onChange={e => setRole(a, e.target.value as Role)} className="role-select">
-                {(Object.keys(ROLE_INFO) as Role[]).map(k => <option key={k} value={k}>{ROLE_INFO[k].icon} {ROLE_INFO[k].label}</option>)}
-              </select>
-              {r === 'lower' && !(a.minimum > 0 && a.minimum < a.payment) && <div className="small" style={{ color: 'var(--amber)' }}>Its minimum is the same as the payment, so nothing is freed. Add the real minimum from the statement.</div>}
-            </div>
-          );
-        })}
+        <div className="small">Which debts are in the attack, and which may be lowered, is set on the <strong>Normal vs Attack</strong> tab.</div>
         {plan.level === 'extreme' && nice.length > 0 && <>
           <div className="label" style={{ marginTop: 6 }}>Pause nice-to-haves</div>
           {nice.map(a => <Switch key={a.id} on={plan.cutNice.includes(a.id)} onChange={v => setPlan({ cutNice: v ? [...plan.cutNice, a.id] : plan.cutNice.filter(x => x !== a.id) })}>Pause {a.name} · {m(a.payment)}/{CYCLE_LABEL[a.paymentFreq]}</Switch>)}
@@ -187,7 +166,6 @@ function CompareTab({ state, set, c, open }: { state: State; set: Setter; c: Com
   const noKeep = state.plan.keep?.value ? compare(lines, state.plan.level, planExtra(state), cycle, { ...opts, keep: undefined }) : null;
   const noApr = state.accounts.filter(a => a.kind === 'debt' && Math.abs(a.balance) > 0.005 && !a.apr);
   const cars = state.accounts.filter(a => a.kind === 'debt' && Math.abs(a.balance) > 0.005 && roleOf(a) === 'keep');
-  const sooner = (a: number | undefined, b: number | undefined) => a && b && a > b ? durationLabel(a - b, cycle) : '—';
   const verdict = c.normal.finished && c.attack.finished
     ? (c.stepsSooner > 0 || c.goneEarlyAttack > c.goneEarlyNormal
       ? <>Attack makes you <strong style={{ color: 'var(--green)' }}>debt-free {c.stepsSooner > 0 ? durationLabel(c.stepsSooner, cycle) + ' sooner' : 'on the same date'}</strong>{c.interestSaved > 1 ? <> and saves <strong>{m(c.interestSaved)}</strong> interest</> : null}. <strong>{c.goneEarlyAttack} debts paid off by {by}</strong> instead of {c.goneEarlyNormal}. Same money, smarter order.</>
@@ -196,22 +174,34 @@ function CompareTab({ state, set, c, open }: { state: State; set: Setter; c: Com
 
   return (
     <>
-      <div className="card col" style={{ gap: 6, background: 'radial-gradient(120% 140% at 100% 0%, rgba(255,106,43,.28), rgba(255,106,43,0) 55%), var(--s1)' }}>
-        <div className="label" style={{ color: 'var(--accent-text)' }}>Verdict: does it really help?</div>
-        <div style={{ fontSize: 16, lineHeight: 1.5 }}>{verdict}</div>
+      <div className="vs-grid">
+        <div className={'vs-card' + (!state.plan.active ? ' on' : '')}>
+          <div className="vs-head"><span>Normal</span>{!state.plan.active && <span className="pill p-fixed">in use</span>}</div>
+          <div className="vs-big">{fin(c.normal)}</div><div className="small">debt-free</div>
+          <dl className="vs-dl"><dt>Interest</dt><dd>{m(c.normal.interest)}</dd><dt>Paid off by {by}</dt><dd>{c.goneEarlyNormal} of {lines.length}</dd><dt>To debt / {per}</dt><dd>{m(c.normal.budget)}</dd></dl>
+        </div>
+        <div className={'vs-card atk' + (state.plan.active ? ' on' : '')}>
+          <div className="vs-head"><span>Attack</span>{state.plan.active && <span className="pill" style={{ background: 'var(--orange)', color: '#0B1220' }}>in use</span>}</div>
+          <div className="vs-big">{fin(c.attack)}</div><div className="small">debt-free{c.stepsSooner > 0 ? <strong style={{ color: 'var(--green)' }}> · {durationLabel(c.stepsSooner, cycle)} sooner</strong> : null}</div>
+          <dl className="vs-dl"><dt>Interest</dt><dd>{m(c.attack.interest)}</dd><dt>Paid off by {by}</dt><dd>{c.goneEarlyAttack} of {lines.length}</dd><dt>To debt / {per}</dt><dd>{m(c.attack.budget)}</dd></dl>
+        </div>
+      </div>
+      <div className="card col" style={{ gap: 10 }}>
+        <div style={{ fontSize: 15.5, lineHeight: 1.5 }}>{verdict}</div>
+        {state.plan.active
+          ? <button type="button" className="btn ghost full" onClick={() => backToNormal(set)}>Go back to Normal payments</button>
+          : <button type="button" className="btn primary full" style={{ padding: 15, fontSize: 16 }} onClick={() => activateAttack(state, set)}>Use the Attack plan on my pay days</button>}
       </div>
 
-      <div className="card col">
-        <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr', gap: '8px 10px', fontSize: 14 }}>
-          <span /><strong className="small">Normal</strong><strong style={{ color: 'var(--accent-text)', fontSize: 13 }}>Attack</strong>
-          <span className="small">Debt-free</span><span>{fin(c.normal)}</span><strong>{fin(c.attack)}</strong>
-          <span className="small">Interest paid</span><span>{m(c.normal.interest)}</span><strong>{m(c.attack.interest)}</strong>
-          <span className="small">Paid off by {by}</span><span>{c.goneEarlyNormal} of {lines.length}</span><strong>{c.goneEarlyAttack} of {lines.length}</strong>
-          <span className="small">Debt payments / {per}</span><span>{m(c.normal.budget)}</span><strong>{m(c.attack.budget)}</strong>
-        </div>
-        <PayoffChart startTotal={lines.reduce((t, l) => t + l.balance, 0)} normal={c.normal.totals} attack={c.attack.totals} labelAt={k => stepLabel(k, cycle)} fmt={n => m(n)} />
-        <div className="small"><span style={{ color: 'var(--accent-text)', fontWeight: 700 }}>━ Attack</span> · <span>┅ Normal</span> · debt left over time</div>
-      </div>
+      <SheetTable title={`Each debt: Normal vs Attack (per ${per})`} cols={[{ label: 'Debt' }, { label: 'Normal pays', right: true }, { label: 'Attack pays', right: true }, { label: 'Normal: gone', right: true }, { label: 'Attack: gone', right: true }]}
+        rows={payoffRows(state, 'attack', c).map(r => {
+          const n = payoffRows(state, 'normal', c).find(x => x.id === r.id)!;
+          const faster = r.steps && n.steps && n.steps > r.steps;
+          return { key: r.id, dim: r.role === 'keep', cells: [<span><strong>{r.name}</strong>{r.role === 'keep' ? <span className="small"> · not in attack</span> : null}</span>, m(n.pay), <strong style={{ color: r.pay > n.pay + 0.5 ? 'var(--accent-text)' : r.pay < n.pay - 0.5 ? 'var(--green)' : undefined }}>{m(r.pay)}</strong>, n.steps ? stepLabel(n.steps, cycle) : 'never', <strong style={{ color: faster ? 'var(--green)' : undefined }}>{r.steps ? stepLabel(r.steps, cycle) : '–'}</strong>] };
+        })}
+        foot={<div className="small" style={{ padding: '6px 2px' }}><span style={{ color: 'var(--accent-text)' }}>Orange</span> = gets strike money · <span style={{ color: 'var(--green)' }}>green</span> = lowered or paid off sooner. Pays shown for the first pay day.</div>} />
+
+      <InAttack state={state} set={set} />
 
       {noApr.length > 0 && (
         <div className="card note col" style={{ gap: 6, fontSize: 14 }}>
@@ -221,14 +211,9 @@ function CompareTab({ state, set, c, open }: { state: State; set: Setter; c: Com
         </div>
       )}
 
-      <div className="card col" style={{ gap: 0 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1.6fr .9fr .9fr .8fr', gap: 6, fontSize: 12, color: 'var(--mu)', fontWeight: 600, textTransform: 'uppercase', paddingBottom: 6 }}><span>Debt</span><span>Normal</span><span>Attack</span><span style={{ textAlign: 'right' }}>Sooner</span></div>
-        {[...lines].sort((a, b) => (c.attack.clear[a.id] ?? 1e9) - (c.attack.clear[b.id] ?? 1e9)).map(l => (
-          <div key={l.id} style={{ display: 'grid', gridTemplateColumns: '1.6fr .9fr .9fr .8fr', gap: 6, padding: '8px 0', borderTop: '1px solid var(--line)', fontSize: 14 }}>
-            <span>{l.name}</span><span className="small">{c.normal.clear[l.id] ? stepLabel(c.normal.clear[l.id], cycle) : 'never'}</span><strong>{c.attack.clear[l.id] ? stepLabel(c.attack.clear[l.id], cycle) : '—'}</strong>
-            <span style={{ textAlign: 'right', color: 'var(--green)' }}>{sooner(c.normal.clear[l.id] ?? (c.normal.finished ? undefined : 1e4), c.attack.clear[l.id])}</span>
-          </div>
-        ))}
+      <div className="card col">
+        <PayoffChart startTotal={lines.reduce((t, l) => t + l.balance, 0)} normal={c.normal.totals} attack={c.attack.totals} labelAt={k => stepLabel(k, cycle)} fmt={n => m(n)} />
+        <div className="small"><span style={{ color: 'var(--accent-text)', fontWeight: 700 }}>━ Attack</span> · <span>┅ Normal</span> · debt left over time</div>
       </div>
 
       <div className="card col">
@@ -241,6 +226,37 @@ function CompareTab({ state, set, c, open }: { state: State; set: Setter; c: Com
       </div>
     </>
   );
+}
+
+/** Plain switches per debt: is it in the attack, and may its payment be lowered? */
+function InAttack({ state, set }: { state: State; set: Setter }) {
+  const m = useMoney(state);
+  const debts = state.accounts.filter(a => a.kind === 'debt' && Math.abs(a.balance) > 0.005);
+  const setRole = (a: Account, r: Role) => set(s => ({ ...s, accounts: s.accounts.map(x => x.id === a.id ? { ...x, ...rolePatch(r) } : x) }));
+  return (
+    <section className="sheet-block">
+      <div className="sheet-title"><span>Which debts are in the attack?</span></div>
+      <div className="small" style={{ lineHeight: 1.5, padding: '0 2px 8px' }}><strong>In the attack</strong> = it gets extra money when it's its turn. Switch it off for things like your car: it just keeps its normal payment.<br /><strong>May lower</strong> = Attack may pay only the minimum on it for now, so more money goes to the target.</div>
+      <div className="xt-wrap"><table className="xt">
+        <thead><tr><th>Debt</th><th className="r">Owe</th><th className="c">In the attack</th><th className="c">May lower</th></tr></thead>
+        <tbody>{debts.map(a => {
+          const r = roleOf(a); const inA = r !== 'keep'; const low = r === 'lower';
+          const minOk = a.minimum > 0 && a.minimum < a.payment;
+          return (
+            <tr key={a.id}>
+              <td><strong>{a.name}</strong>{r === 'speed' && <div className="small">speed up: gets the rolled money last</div>}{low && !minOk && <div className="small" style={{ color: 'var(--amber)' }}>minimum = payment, add the real minimum</div>}{low && minOk && <div className="small">min {m(a.minimum)}/{CYCLE_LABEL[a.paymentFreq]}</div>}</td>
+              <td className="r">{m(Math.abs(a.balance))}</td>
+              <td className="c"><Toggle on={inA} label={`${a.name} in the attack`} onChange={v => setRole(a, v ? 'strike' : 'keep')} /></td>
+              <td className="c">{inA ? <Toggle on={low} label={`${a.name} may lower`} onChange={v => setRole(a, v ? 'lower' : 'strike')} /> : <span className="small">–</span>}</td>
+            </tr>
+          );
+        })}</tbody>
+      </table></div>
+    </section>
+  );
+}
+function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return <button type="button" role="switch" aria-checked={on} aria-label={label} className="tgl" onClick={() => onChange(!on)}><span>{on ? 'Yes' : 'No'}</span></button>;
 }
 
 function WhatIf({ label, res, good, action }: { label: string; res: string; good?: boolean; action?: { label: string; run: () => void } }) {

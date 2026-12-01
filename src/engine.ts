@@ -43,6 +43,7 @@ export interface SimResult {
   totals: number[];                   // balance left after each step
   balances: Record<string, number>[]; // per-line balance after each step (first 260)
   keep: number;                       // per period kept for me (Attack)
+  interestBy: Record<string, number>; // interest paid per line
 }
 
 const CAP = 52 * 30;
@@ -80,9 +81,9 @@ export function minFor(l: Line, level: Level | 'normal', k = 1): number {
   return l.min;
 }
 
-function addInterest(lines: Line[], ppy: number) {
+function addInterest(lines: Line[], ppy: number, by?: Record<string, number>) {
   let t = 0;
-  for (const l of lines) if (l.balance > 0.005) { const i = l.balance * l.apr / 100 / ppy; l.balance += i; t += i; }
+  for (const l of lines) if (l.balance > 0.005) { const i = l.balance * l.apr / 100 / ppy; l.balance += i; t += i; if (by) by[l.id] = (by[l.id] ?? 0) + i; }
   return t;
 }
 
@@ -90,9 +91,9 @@ function addInterest(lines: Line[], ppy: number) {
 export function simulateNormal(input: Line[], ppy: number): SimResult {
   const lines = input.map(l => ({ ...l }));
   const clear: Record<string, number> = {}; const events: Event[] = []; const totals: number[] = []; const balances: Record<string, number>[] = [];
-  let interest = 0, k = 0;
+  let interest = 0, k = 0; const interestBy: Record<string, number> = {};
   while (lines.some(l => l.balance > 0.005) && k < CAP) {
-    k++; interest += addInterest(lines, ppy);
+    k++; interest += addInterest(lines, ppy, interestBy);
     let paid = 0;
     for (const l of lines) {
       if (l.balance <= 0.005) continue;
@@ -103,7 +104,7 @@ export function simulateNormal(input: Line[], ppy: number): SimResult {
     if (balances.length < 260) balances.push(Object.fromEntries(lines.map(l => [l.id, Math.max(0, l.balance)])));
     if (paid <= 0.005) break;
   }
-  return { clear, interest, steps: k, finished: lines.every(l => l.balance <= 0.005), events, budget: input.reduce((s, l) => s + l.normal, 0), ladder: [], schedule: [], totals, balances, keep: 0 };
+  return { clear, interest, steps: k, finished: lines.every(l => l.balance <= 0.005), events, budget: input.reduce((s, l) => s + l.normal, 0), ladder: [], schedule: [], totals, balances, keep: 0, interestBy };
 }
 
 /**
@@ -140,11 +141,11 @@ export function simulateAttack(input: Line[], level: Level, extra: number, ppy: 
   const ladder: { name: string; power: number }[] = []; const schedule: StepPlan[] = []; const balances: Record<string, number>[] = [];
   const keep = keepAmount(input, level, extra, opts.keep);
   const budget = lines.reduce((s, l) => s + l.normal + l.speed, 0) + Math.max(0, extra) - keep;
-  let interest = 0, k = 0;
+  let interest = 0, k = 0; const interestBy: Record<string, number> = {};
   const lumps = opts.lumps ?? {};
   const anyLump = Object.values(lumps).some(v => v > 0);
   while (lines.some(l => l.balance > 0.005) && k < CAP && (budget > 0.005 || anyLump && k < Math.max(0, ...Object.keys(lumps).map(Number)))) {
-    k++; interest += addInterest(lines, ppy);
+    k++; interest += addInterest(lines, ppy, interestBy);
     const live = orderLines(lines.filter(l => l.balance > 0.005), opts.priority, opts.order);
     let pool = budget + Math.max(0, lumps[k] ?? 0);
     const pays: Record<string, number> = {};
@@ -160,7 +161,7 @@ export function simulateAttack(input: Line[], level: Level, extra: number, ppy: 
     totals.push(lines.reduce((s, l) => s + Math.max(0, l.balance), 0));
     if (balances.length < 260) balances.push(Object.fromEntries(lines.map(l => [l.id, Math.max(0, l.balance)])));
   }
-  return { clear, interest, steps: k, finished: lines.every(l => l.balance <= 0.005), events, budget, ladder, schedule, totals, balances, keep };
+  return { clear, interest, steps: k, finished: lines.every(l => l.balance <= 0.005), events, budget, ladder, schedule, totals, balances, keep, interestBy };
 }
 
 export interface Compare {

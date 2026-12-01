@@ -6,7 +6,7 @@ export type Priority = 'snowball' | 'avalanche' | 'custom';
 /** What Attack Mode may do to an account. keep = never touched; lower = may drop to minimum, then gets struck;
  *  strike = keeps normal payment until its turn; speed = never lowered, gets your fixed extra and the rolled money last. */
 export type Role = 'keep' | 'lower' | 'strike' | 'speed';
-export interface PaymentLog { id: string; item: string; date: string; amount: number; mode: 'normal' | 'attack' }
+export interface PaymentLog { id: string; item: string; date: string; amount: number; mode: 'normal' | 'attack'; period?: string } // period: pay day it belongs to (yyyy-mm-dd)
 export interface OnceOff { id: string; label: string; amount: number; date: string } // date: ISO yyyy-mm-dd
 
 export interface Arrears {

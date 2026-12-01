@@ -158,16 +158,26 @@ export interface PayItem {
   regular: number;         // its own regular payment (own frequency)
 }
 
-export function payItems(state: State, today = new Date()): { items: PayItem[]; win: Window } {
+/** The pay day the Pay day screen is about: today if it is pay day, otherwise the next one. which='last' gives the one before. */
+export function payDayWindow(state: State, which: 'next' | 'last' = 'next', today = new Date()): Window {
   const cycle = state.settings.cycle;
-  const win = payWindow(cycle, state.settings.payDay, today);
+  const cur = payWindow(cycle, state.settings.payDay, today);
+  const t = iso(today);
+  if (which === 'last') return cur.startIso === t ? payWindow(cycle, state.settings.payDay, new Date(cur.start.getTime() - DAY)) : cur;
+  return cur.startIso === t ? cur : payWindow(cycle, state.settings.payDay, cur.end);
+}
+const forWin = (p: PaymentLog, w: Window) => p.period ? p.period === w.startIso : inWin(p.date, w);
+
+export function payItems(state: State, today = new Date(), which: 'next' | 'last' | 'current' = 'next'): { items: PayItem[]; win: Window } {
+  const cycle = state.settings.cycle;
+  const win = which === 'current' ? payWindow(cycle, state.settings.payDay, today) : payDayWindow(state, which, today);
   const { c } = planCompare(state);
   const lines = linesFrom(state.accounts, cycle);
   const pays = c.attack.schedule[0]?.pays ?? {};
   const target = c.attack.ladder[0]?.name;
   const level = state.plan.level;
   const paused = state.plan.level === 'extreme' ? state.plan.cutNice : [];
-  const logs = (state.payments ?? []).filter(p => inWin(p.date, win));
+  const logs = (state.payments ?? []).filter(p => forWin(p, win));
   const paidOf = (id: string) => logs.filter(p => p.item === id).reduce((t, p) => t + p.amount, 0);
   const items: PayItem[] = [];
 
@@ -206,9 +216,9 @@ export function payItems(state: State, today = new Date()): { items: PayItem[]; 
 }
 
 /** Log a payment: debts and arrears go down, everything is kept in the payments list (for undo and the budget). */
-export function applyPayment(s: State, item: string, amount: number, mode: PaymentLog['mode'], date = iso(new Date())): State {
+export function applyPayment(s: State, item: string, amount: number, mode: PaymentLog['mode'], date = iso(new Date()), period?: string): State {
   const [accId, part] = item.split(':');
-  const log: PaymentLog = { id: Math.random().toString(36).slice(2, 10), item, date, amount, mode };
+  const log: PaymentLog = { id: Math.random().toString(36).slice(2, 10), item, date, amount, mode, period };
   const accounts = s.accounts.map(a => {
     if (a.id !== accId) return a;
     if (part === 'arrears' && a.arrears) return { ...a, arrears: { ...a.arrears, amount: Math.max(0, +(Math.abs(a.arrears.amount) - amount).toFixed(2)) } };
@@ -236,3 +246,4 @@ export function receivedIn(i: Income, w: Window): number {
   return (i.received ?? []).filter(r => inWin(r.date, w)).reduce((t, r) => t + r.amount, 0);
 }
 export const isoDate = iso;
+export const paymentsFor = (state: State, item: string, w: Window) => (state.payments ?? []).filter(p => p.item === item && forWin(p, w));
