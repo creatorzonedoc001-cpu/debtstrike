@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { State } from '../types';
 import { NumField, type Setter, useMoney } from '../ui';
 import { UpdateBalances } from './Accounts';
+import { applyPayment } from '../budget';
 
 export default function Track({ state, set }: { state: State; set: Setter }) {
   const m = useMoney(state);
@@ -18,7 +19,7 @@ export default function Track({ state, set }: { state: State; set: Setter }) {
   const log = () => {
     if (!sel || !amt) return;
     const nb = Math.max(0, +(Math.abs(sel.balance) - amt).toFixed(2));
-    set(s => ({ ...s, accounts: s.accounts.map(a => a.id === sel.id ? { ...a, balance: nb, history: [...a.history, { date, balance: nb, note: `Paid ${m(amt, true)}` }] } : a) }));
+    set(s => applyPayment(s, sel.id, amt, s.plan.active ? 'attack' : 'normal', date));
     setMsg(nb === 0 ? `${sel.name} is paid off. Well done!` : `Saved. ${sel.name}: ${m(nb, true)} left.`);
     setAmt(0); setTimeout(() => setMsg(''), 3500);
   };

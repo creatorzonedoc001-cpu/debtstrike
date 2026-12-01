@@ -1,4 +1,4 @@
-import type { Account, Cycle, Level, Priority, Safety } from './types';
+import type { Account, Cycle, Level, Priority, Role, Safety } from './types';
 import { convert } from './money';
 
 /** One thing to pay off: a debt account, or the arrears of any account. Amounts are per budget period (week/2 weeks/month). */
@@ -10,6 +10,21 @@ export interface Line {
   min: number;
   apr: number;
   safety: Safety;
+  role: Role;          // lower | strike | speed (keep lines are left out)
+  floor: number;       // Extreme: lowest for the first floorSteps periods
+  floorSteps: number;
+  speed: number;       // fixed extra in Attack (role speed)
+}
+
+/** The account's Attack Mode role (older saved data has only inAttack + safety). */
+export function roleOf(a: Pick<Account, 'role' | 'inAttack' | 'safety'>): Role {
+  if (a.role) return a.role;
+  if (!a.inAttack) return 'keep';
+  return a.safety === 'flex' || a.safety === 'under' ? 'lower' : 'strike';
+}
+/** Fields to save when the role changes, so older code paths agree. */
+export function rolePatch(role: Role): Pick<Account, 'role' | 'inAttack' | 'safety'> {
+  return { role, inAttack: role !== 'keep', safety: role === 'lower' ? 'flex' : 'never' };
 }
 
 export const PER_YEAR: Record<Cycle, number> = { weekly: 52, fortnightly: 26, monthly: 12 };
@@ -27,31 +42,42 @@ export interface SimResult {
   schedule: StepPlan[];               // first periods, payment per line
   totals: number[];                   // balance left after each step
   balances: Record<string, number>[]; // per-line balance after each step (first 260)
+  keep: number;                       // per period kept for me (Attack)
 }
 
 const CAP = 52 * 30;
 
 export function linesFrom(accounts: Account[], cycle: Cycle): Line[] {
   const lines: Line[] = [];
+  const floorSteps = Math.round(PER_YEAR[cycle] / 4); // about 3 months
   for (const a of accounts) {
+    const role = roleOf(a);
     if (a.kind === 'debt') {
       const bal = Math.abs(a.balance || 0);
       const normal = convert(a.payment, a.paymentFreq, cycle);
-      if (a.inAttack && bal > 0.005) {
-        lines.push({ id: a.id, name: a.name, balance: bal, normal, min: Math.min(normal, convert(a.minimum || a.payment, a.paymentFreq, cycle)), apr: a.apr || 0, safety: a.safety });
+      if (role !== 'keep' && bal > 0.005) {
+        const min = Math.min(normal, convert(a.minimum || a.payment, a.paymentFreq, cycle));
+        const floor = Math.min(min, a.floor ? convert(a.floor, a.paymentFreq, cycle) : min);
+        lines.push({ id: a.id, name: a.name, balance: bal, normal, min, apr: a.apr || 0, safety: a.safety, role, floor, floorSteps, speed: role === 'speed' ? convert(a.speedExtra || 0, a.paymentFreq, cycle) : 0 });
       }
     }
     if (a.arrears && Math.abs(a.arrears.amount) > 0.005 && a.arrears.inAttack) {
       const normal = convert(a.arrears.payment, a.paymentFreq, cycle);
-      lines.push({ id: a.id + ':arrears', name: a.name + ' arrears', balance: Math.abs(a.arrears.amount), normal, min: normal, apr: 0, safety: a.arrears.safety });
+      const r: Role = a.arrears.safety === 'flex' || a.arrears.safety === 'under' ? 'lower' : 'strike';
+      lines.push({ id: a.id + ':arrears', name: a.name + ' arrears', balance: Math.abs(a.arrears.amount), normal, min: normal, apr: 0, safety: a.arrears.safety, role: r, floor: normal, floorSteps, speed: 0 });
     }
   }
   return lines;
 }
 
-export function minFor(l: Line, level: Level | 'normal'): number {
-  if (level === 'normal' || level === 'help') return l.normal;
-  return l.safety === 'flex' || l.safety === 'under' ? l.min : l.normal;
+/** What a line gets before the strike money, in period k (1 = this period). */
+export function minFor(l: Line, level: Level | 'normal', k = 1): number {
+  if (level === 'normal') return l.normal;
+  if (l.role === 'speed') return l.normal + l.speed;
+  if (l.role !== 'lower') return l.normal;
+  if (level === 'help') return Math.round((l.normal + l.min) / 2 * 100) / 100;
+  if (level === 'extreme' && k <= l.floorSteps) return l.floor;
+  return l.min;
 }
 
 function addInterest(lines: Line[], ppy: number) {
@@ -77,7 +103,7 @@ export function simulateNormal(input: Line[], ppy: number): SimResult {
     if (balances.length < 260) balances.push(Object.fromEntries(lines.map(l => [l.id, Math.max(0, l.balance)])));
     if (paid <= 0.005) break;
   }
-  return { clear, interest, steps: k, finished: lines.every(l => l.balance <= 0.005), events, budget: input.reduce((s, l) => s + l.normal, 0), ladder: [], schedule: [], totals, balances };
+  return { clear, interest, steps: k, finished: lines.every(l => l.balance <= 0.005), events, budget: input.reduce((s, l) => s + l.normal, 0), ladder: [], schedule: [], totals, balances, keep: 0 };
 }
 
 /**
@@ -85,23 +111,35 @@ export function simulateNormal(input: Line[], ppy: number): SimResult {
  * everything left goes to the smallest balance; a cleared line's payment rolls on.
  * `lump` is a once-off amount added in the first period.
  */
-export interface AttackOpts { priority?: Priority; order?: string[]; lumps?: Record<number, number> }
+export interface AttackOpts { priority?: Priority; order?: string[]; lumps?: Record<number, number>; keep?: { mode: 'pct' | 'amount'; value: number } }
+
+/** Money freed per period at this level (lowered payments + extra), before keep-for-me. */
+export function freedBy(lines: Line[], level: Level, extra: number): number {
+  return lines.reduce((t, l) => t + Math.max(0, l.normal - minFor(l, level, 1 + 1e6)), 0) + Math.max(0, extra);
+}
+export function keepAmount(lines: Line[], level: Level, extra: number, keep?: AttackOpts['keep']): number {
+  if (!keep || !(keep.value > 0)) return 0;
+  const freed = freedBy(lines, level, extra);
+  return Math.max(0, Math.min(freed, keep.mode === 'pct' ? freed * Math.min(100, keep.value) / 100 : keep.value));
+}
 
 export function orderLines(live: Line[], priority: Priority = 'snowball', order: string[] = []): Line[] {
   const byBal = (a: Line, b: Line) => a.balance - b.balance;
-  if (priority === 'avalanche') return [...live].sort((a, b) => (b.apr - a.apr) || byBal(a, b));
+  const last = (l: Line) => l.role === 'speed' ? 1 : 0; // speed-up accounts (e.g. the car) get the strike money last
+  if (priority === 'avalanche') return [...live].sort((a, b) => (last(a) - last(b)) || (b.apr - a.apr) || byBal(a, b));
   if (priority === 'custom') {
     const idx = (l: Line) => { const i = order.indexOf(l.id); return i < 0 ? 1e6 + l.balance : i; };
-    return [...live].sort((a, b) => idx(a) - idx(b));
+    return [...live].sort((a, b) => (last(a) - last(b)) || idx(a) - idx(b));
   }
-  return [...live].sort(byBal);
+  return [...live].sort((a, b) => (last(a) - last(b)) || byBal(a, b));
 }
 
 export function simulateAttack(input: Line[], level: Level, extra: number, ppy: number, opts: AttackOpts = {}): SimResult {
   const lines = input.map(l => ({ ...l }));
   const clear: Record<string, number> = {}; const events: Event[] = []; const totals: number[] = [];
   const ladder: { name: string; power: number }[] = []; const schedule: StepPlan[] = []; const balances: Record<string, number>[] = [];
-  const budget = lines.reduce((s, l) => s + l.normal, 0) + Math.max(0, extra);
+  const keep = keepAmount(input, level, extra, opts.keep);
+  const budget = lines.reduce((s, l) => s + l.normal + l.speed, 0) + Math.max(0, extra) - keep;
   let interest = 0, k = 0;
   const lumps = opts.lumps ?? {};
   const anyLump = Object.values(lumps).some(v => v > 0);
@@ -110,41 +148,41 @@ export function simulateAttack(input: Line[], level: Level, extra: number, ppy: 
     const live = orderLines(lines.filter(l => l.balance > 0.005), opts.priority, opts.order);
     let pool = budget + Math.max(0, lumps[k] ?? 0);
     const pays: Record<string, number> = {};
-    for (const l of live) { const p = Math.min(minFor(l, level), l.balance); pays[l.id] = p; l.balance -= p; pool -= p; }
+    for (const l of live) { const p = Math.min(minFor(l, level, k), l.balance); pays[l.id] = p; l.balance -= p; pool -= p; }
     const target = live.find(l => l.balance > 0.005);
     if (target) {
       const power = budget - live.filter(l => l !== target).reduce((t, l) => t + (pays[l.id] ?? 0), 0);
       if (!ladder.length || ladder[ladder.length - 1].name !== target.name) ladder.push({ name: target.name, power: Math.round(power) });
     }
     for (const l of live) { if (pool <= 0.005) break; if (l.balance <= 0.005) continue; const p = Math.min(pool, l.balance); l.balance -= p; pool -= p; pays[l.id] = (pays[l.id] ?? 0) + p; }
-    for (const l of live) if (l.balance <= 0.005 && clear[l.id] === undefined) { clear[l.id] = k; events.push({ step: k, lineId: l.id, name: l.name, rolled: Math.round(minFor(l, level)) }); }
+    for (const l of live) if (l.balance <= 0.005 && clear[l.id] === undefined) { clear[l.id] = k; events.push({ step: k, lineId: l.id, name: l.name, rolled: Math.round(minFor(l, level, k)) }); }
     if (schedule.length < 12) schedule.push({ step: k, pays, target: target?.name });
     totals.push(lines.reduce((s, l) => s + Math.max(0, l.balance), 0));
     if (balances.length < 260) balances.push(Object.fromEntries(lines.map(l => [l.id, Math.max(0, l.balance)])));
   }
-  return { clear, interest, steps: k, finished: lines.every(l => l.balance <= 0.005), events, budget, ladder, schedule, totals, balances };
+  return { clear, interest, steps: k, finished: lines.every(l => l.balance <= 0.005), events, budget, ladder, schedule, totals, balances, keep };
 }
 
 export interface Compare {
   normal: SimResult; attack: SimResult;
   stepsSooner: number; interestSaved: number;
   goneEarlyNormal: number; goneEarlyAttack: number; earlySteps: number;
-  lowered: { name: string; from: number; to: number }[]; freed: number;
+  lowered: { name: string; from: number; to: number }[]; freed: number; keep: number;
 }
 
 export function compare(lines: Line[], level: Level, extra: number, cycle: Cycle, opts: AttackOpts = {}): Compare {
   const ppy = PER_YEAR[cycle];
   const normal = simulateNormal(lines, ppy);
   const attack = simulateAttack(lines, level, extra, ppy, opts);
-  const lowered = level === 'help' ? [] : lines.filter(l => (l.safety === 'flex' || l.safety === 'under') && l.min < l.normal - 0.5).map(l => ({ name: l.name, from: l.normal, to: l.min }));
-  const earlySteps = Math.round(ppy / 3); // about 4 months
+  const lowered = lines.filter(l => minFor(l, level, 1) < l.normal - 0.5).map(l => ({ name: l.name, from: l.normal, to: minFor(l, level, 1) }));
+  const earlySteps = Math.round(ppy / 3); // about 4 months: shown as 'Paid off by <month>'
   const gone = (r: SimResult) => Object.values(r.clear).filter(s => s <= earlySteps).length;
   return {
     normal, attack,
     stepsSooner: normal.finished && attack.finished ? normal.steps - attack.steps : 0,
     interestSaved: normal.interest - attack.interest,
     goneEarlyNormal: gone(normal), goneEarlyAttack: gone(attack), earlySteps,
-    lowered, freed: lowered.reduce((s, l) => s + l.from - l.to, 0) + extra,
+    lowered, freed: freedBy(lines, level, extra), keep: attack.keep,
   };
 }
 

@@ -1,5 +1,5 @@
 import type { Account, Cycle, State } from './types';
-import { compare, minFor, stepLabel, type Compare, type Line } from './engine';
+import { compare, linesFrom, minFor, stepLabel, type Compare, type Line } from './engine';
 import { CYCLE_LABEL } from './money';
 import { planExtra, planOpts, summary } from './budget';
 import { Icon, type Setter } from './ui';
@@ -113,3 +113,15 @@ export function periodKey(cycle: Cycle, d = new Date()): string {
   const days = Math.floor((day.getTime() - anchor.getTime()) / 86400000);
   return cycle === 'weekly' ? `w:${Math.floor(days / 7)}` : `f:${Math.floor(days / 14)}`;
 }
+
+/** Switch to Attack Mode (asks first). */
+export function activateAttack(state: State, set: Setter) {
+  const lines = linesFromState(state);
+  if (!lines.length) { alert('Add a debt with a balance first (Debts tab).'); return; }
+  if (!confirm('Switch to Attack Mode?\n\nYour pay day list changes to the Attack amounts. "Keep normal" accounts stay the same. You can go back to Normal any time.')) return;
+  set(st => ({ ...st, plan: { ...st.plan, active: true, startedAt: new Date().toISOString(), startTotal: lines.reduce((t, l) => t + l.balance, 0), startBalances: Object.fromEntries(lines.map(l => [l.id, l.balance])) } }));
+}
+export function backToNormal(set: Setter) {
+  if (confirm('Go back to Normal mode?\n\nNormal payments come back on your pay day list. Paid-off debts stay paid off, and your plan settings are kept.')) set(st => ({ ...st, plan: { ...st.plan, active: false } }));
+}
+function linesFromState(state: State) { return linesFrom(state.accounts, state.settings.cycle); }

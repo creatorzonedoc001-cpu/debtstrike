@@ -7,7 +7,7 @@ import { Icon, Seg } from './ui';
 import Home from './screens/Home';
 import Budget from './screens/Budget';
 import Debts from './screens/Debts';
-import { AccountEdit } from './screens/Accounts';
+import { AccountEdit, UpdateBalances } from './screens/Accounts';
 import Plan from './screens/Plan';
 import Track from './screens/Track';
 import More from './screens/More';
@@ -43,11 +43,13 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('home');
   const [editing, setEditing] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const theme = state.settings.theme ?? 'dark';
   useEffect(() => { document.documentElement.dataset.theme = theme; document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme === 'dark' ? '#0B1220' : '#F4F6FA'); }, [theme]);
   const toggleTheme = () => set(s => ({ ...s, settings: { ...s.settings, theme: theme === 'dark' ? 'light' : 'dark' } }));
-  const go = (t: string) => { setEditing(null); setSettings(false); setTab(t as Tab); window.scrollTo(0, 0); };
-  const open = (id: string) => { setEditing(id); window.scrollTo(0, 0); };
+  const go = (t: string) => { setEditing(null); setSettings(false); setUpdating(false); setTab(t as Tab); window.scrollTo(0, 0); };
+  const open = (id: string) => { setUpdating(false); setEditing(id); window.scrollTo(0, 0); };
+  const update = () => { setEditing(null); setSettings(false); setUpdating(true); window.scrollTo(0, 0); };
 
   if (!authReady) return <main className="app narrow"><div className="card" style={{ marginTop: 40 }}>Loading…</div></main>;
   if (recovery && session) return <Auth recovery onDone={() => setRecovery(false)} />;
@@ -56,12 +58,13 @@ export default function App() {
   if (!state.settings.setupDone) return <Setup set={set} />;
 
   let body;
-  if (editing) body = <AccountEdit state={state} set={set} id={editing} close={() => setEditing(null)} />;
+  if (updating) body = <UpdateBalances state={state} set={set} close={() => setUpdating(false)} />;
+  else if (editing) body = <AccountEdit state={state} set={set} id={editing} close={() => setEditing(null)} />;
   else if (settings) body = <More state={state} set={set} close={() => setSettings(false)} email={session.user.email ?? ''} sync={sync} replace={s => setState(s)} />;
-  else if (tab === 'home') body = <Home state={state} set={set} go={go} open={open} />;
-  else if (tab === 'debts') body = <Debts state={state} set={set} open={open} />;
-  else if (tab === 'plan') body = <Plan state={state} set={set} />;
-  else if (tab === 'budget') body = <Budget state={state} set={set} open={open} />;
+  else if (tab === 'home') body = <Home state={state} set={set} go={go} open={open} update={update} />;
+  else if (tab === 'debts') body = <Debts state={state} set={set} open={open} update={update} />;
+  else if (tab === 'plan') body = <Plan state={state} set={set} open={open} />;
+  else if (tab === 'budget') body = <Budget state={state} set={set} open={open} update={update} />;
   else body = <Track state={state} set={set} />;
 
   const initial = (state.settings.name || 'Me').trim().charAt(0).toUpperCase();
@@ -87,11 +90,11 @@ export default function App() {
           <button type="button" className="avatar" aria-label="Settings" onClick={() => { setEditing(null); setSettings(true); window.scrollTo(0, 0); }}>{initial}<span className="avatar-gear"><Icon name="settings" size={12} color="#0B1220" /></span></button></span>
         </div>
       </header>
-      <main className={'app' + (tab !== 'home' || editing || settings ? ' narrow' : '')}>{body}</main>
+      <main className={'app' + (tab !== 'home' && tab !== 'budget' || editing || settings || updating ? ' narrow' : '')}>{body}</main>
       <nav className="nav" aria-label="Main">
         <div className="nav-inner">
           {TABS.map(t => {
-            const cur = tab === t.id && !editing && !settings;
+            const cur = tab === t.id && !editing && !settings && !updating;
             return (
               <button key={t.id} type="button" aria-current={cur ? 'page' : undefined} onClick={() => go(t.id)}>
                 <span className="nav-ico"><Icon name={t.id === 'home' ? 'home' : t.id === 'budget' ? 'budget' : t.id} /></span>{t.label}
@@ -136,7 +139,7 @@ function Setup({ set }: { set: (fn: (s: State) => State) => void }) {
         <Seg value={cycle} onChange={setCycle} options={[{ v: 'weekly', label: 'Week' }, { v: 'fortnightly', label: '2 weeks' }, { v: 'monthly', label: 'Month' }]} />
         <button type="button" className="btn primary" onClick={start}>Start</button>
       </div>
-      <div className="small">Your data stays on this device. DebtStrike suggests; you decide. Not financial advice.</div>
+      <div className="small">Saved to your account and synced to your phone and PC. DebtStrike suggests; you decide. Not financial advice.</div>
     </main>
   );
 }

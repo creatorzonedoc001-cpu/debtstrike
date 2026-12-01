@@ -1,10 +1,21 @@
 import type { ReactNode } from 'react';
-import type { Safety, State } from './types';
+import type { Role, Safety, State } from './types';
 import { money } from './money';
 
 export type Setter = (fn: (s: State) => State) => void;
 
 export const SAFETY_LABEL: Record<Safety, string> = { flex: 'Flexible', under: 'Can go under', never: 'Never touch', fixed: 'Fixed' };
+
+export const ROLE_INFO: Record<Role, { label: string; short: string; text: string; color: string; icon: string }> = {
+  keep: { label: 'Keep normal', short: 'Keep normal', icon: '🛡', color: '#94A3B8', text: 'Never changed by Attack Mode. Always gets its normal payment, and it is not on the strike list. Good for a car, home loan or insurance.' },
+  lower: { label: 'Can lower', short: 'Can lower', icon: '⬇', color: '#38BDF8', text: 'Attack Mode may drop this payment to its minimum to free up money. When it is this account\'s turn, it gets the strike money.' },
+  strike: { label: 'Strike, don\'t lower', short: 'Strike', icon: '🎯', color: '#FF6A2B', text: 'Keeps its normal payment (never lowered). When it is its turn, it gets the strike money on top.' },
+  speed: { label: 'Speed up', short: 'Speed up', icon: '➕', color: '#34D399', text: 'Never lowered. You can add a fixed extra every pay day, and once the other debts are gone the rolled-over money goes here last.' },
+};
+export function RolePill({ role }: { role: Role }) {
+  const r = ROLE_INFO[role];
+  return <span className="pill" style={{ background: r.color + '26', color: r.color }}>{r.icon} {r.short}</span>;
+}
 
 export function Pill({ k, children }: { k: Safety | 'behind'; children?: ReactNode }) {
   return <span className={`pill p-${k}`}>{children ?? (k === 'behind' ? 'Behind' : SAFETY_LABEL[k])}</span>;
@@ -42,6 +53,7 @@ const PATHS: Record<string, ReactNode> = {
   warn: <><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17v.5" /></>,
   chat: <path d="M5 5h14v10H9l-4 4z" />,
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
+  edit: <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13 7l4 4" /></>,
   moon: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />,
 };
 export function Icon({ name, size = 22, color = 'currentColor' }: { name: keyof typeof PATHS | string; size?: number; color?: string }) {
@@ -69,5 +81,27 @@ export function NumField({ label, value, onChange, step = '0.01', hint }: { labe
         onChange={e => onChange(e.target.value === '' ? 0 : parseFloat(e.target.value))} />
       {hint && <span className="small">{hint}</span>}
     </label>
+  );
+}
+
+/** Always-visible Normal | Attack switch. */
+export function ModeSwitch({ active, onNormal, onAttack, big }: { active: boolean; onNormal: () => void; onAttack: () => void; big?: boolean }) {
+  return (
+    <div className={'mode-switch' + (big ? ' big' : '')} role="group" aria-label="Payment mode">
+      <button type="button" aria-pressed={!active} onClick={() => { if (active) onNormal(); }}>Normal</button>
+      <button type="button" aria-pressed={active} className="atk" onClick={() => { if (!active) onAttack(); }}>Attack</button>
+    </div>
+  );
+}
+
+/** Bottom sheet dialog. */
+export function Sheet({ children, onClose, label }: { children: ReactNode; onClose: () => void; label: string }) {
+  return (
+    <div className="sheet-wrap" role="dialog" aria-modal="true" aria-label={label} onClick={onClose}>
+      <div className="sheet" onClick={e => e.stopPropagation()}>
+        <span className="sheet-grip" aria-hidden="true" />
+        {children}
+      </div>
+    </div>
   );
 }

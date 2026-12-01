@@ -1,10 +1,10 @@
 import type { State } from '../types';
-import { planCompare, summary } from '../budget';
-import { shortLabel, stepDate } from '../engine';
+import { payItems, planCompare, summary } from '../budget';
+import { roleOf, shortLabel, stepDate } from '../engine';
 import { CYCLE_LABEL, moneyShort } from '../money';
-import { useMoney, type Setter } from '../ui';
+import { ModeSwitch, useMoney, type Setter } from '../ui';
 import { Donut, Legend, PayoffBars, Ring, Spark } from '../charts';
-import { PayList, SuggestionList, baseOf, categoryColors, suggestions } from '../parts';
+import { SuggestionList, activateAttack, backToNormal, baseOf, categoryColors, suggestions } from '../parts';
 
 const DEBT_COLORS = ['#FF6A2B', '#A78BFA', '#38BDF8', '#34D399', '#FBBF24', '#F472B6', '#2DD4BF', '#FB7185', '#818CF8', '#94A3B8'];
 
@@ -19,7 +19,7 @@ function countdown(to: Date) {
 
 function greeting() { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; }
 
-export default function Home({ state, set, go, open }: { state: State; set: Setter; go: (tab: string) => void; open: (id: string) => void }) {
+export default function Home({ state, set, go, open, update }: { state: State; set: Setter; go: (tab: string) => void; open: (id: string) => void; update: () => void }) {
   const m = useMoney(state);
   const s = summary(state);
   const cycle = state.settings.cycle; const per = CYCLE_LABEL[cycle];
@@ -52,9 +52,9 @@ export default function Home({ state, set, go, open }: { state: State; set: Sett
     <>
       <div className="dash-head">
         <div><h1 style={{ fontSize: 26 }}>{greeting()}{state.settings.name ? ', ' + state.settings.name : ''}</h1><div className="sub">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} · your money at a glance</div></div>
-        <div className="only-wide" style={{ gap: 10 }}>
-          <button type="button" className="btn dark small" onClick={() => go('track')}>+ Log payment</button>
-          <button type="button" className="btn primary small" onClick={() => go('plan')}>{state.plan.active ? 'Strike plan' : 'Attack Mode'}</button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <ModeSwitch active={state.plan.active} onNormal={() => backToNormal(set)} onAttack={() => activateAttack(state, set)} />
+          <button type="button" className="btn dark small" onClick={update}>Update balances</button>
         </div>
       </div>
 
@@ -65,6 +65,8 @@ export default function Home({ state, set, go, open }: { state: State; set: Sett
         <Kpi label="Still owe" value={m(now)} sub={state.plan.active ? 'on the strike plan' : 'all debts'} dot="#FF6A2B" spark={<Spark points={projSpark} color="#FF6A2B" w={84} h={28} />} onClick={() => go('debts')} />
         <Kpi label="Debt-free" value={freeDate ? freeDate.toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : 'Not yet'} sub={cd ? (cd.years ? `${cd.years}y ${cd.months}m to go` : `${cd.months} months to go`) : 'add payments'} dot="#FBBF24" tone="amber" onClick={() => go('plan')} />
       </div>
+
+      <PayDayCard state={state} go={go} />
 
       {debts.length > 0 && (
         <div className="dash-row">
@@ -110,7 +112,7 @@ export default function Home({ state, set, go, open }: { state: State; set: Sett
                       <td className="r"><span className="bal">{m(Math.abs(a.balance))}</span></td>
                       <td className="r hide-sm small">{a.apr ? a.apr + '%' : '—'}</td>
                       <td className="hide-sm" style={{ width: 130 }}><div className="bar" style={{ height: 7 }}><div style={{ width: Math.max(2, p * 100) + '%', background: col }} /></div><div className="small">{Math.round(p * 100)}% paid</div></td>
-                      <td className="r" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{!a.inAttack && !state.plan.active ? (k ? shortLabel(k, cycle) : '—') : k ? shortLabel(k, cycle) : a.inAttack ? '—' : 'normal'}</td>
+                      <td className="r" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{k ? shortLabel(k, cycle) : roleOf(a) === 'keep' ? 'keep normal' : '—'}</td>
                     </tr>
                   );
                 })}
@@ -128,10 +130,29 @@ export default function Home({ state, set, go, open }: { state: State; set: Sett
       {s.limit > 0 && <div className="card" style={{ fontSize: 14 }}><strong>{m(s.available)}</strong> still open on your cards: <strong>borrowed money, not yours</strong>. Leave it unused.</div>}
 
       <div className="dash-row even">
-        {lines.length > 0 && <PayList state={state} lines={lines} c={c} m={n => m(n)} limit={6} />}
         <SuggestionList items={tips} max={3} />
       </div>
     </>
+  );
+}
+
+function PayDayCard({ state, go }: { state: State; go: (t: string) => void }) {
+  const m = useMoney(state);
+  const attack = state.plan.active;
+  const { items, win } = payItems(state);
+  const amt = (i: { normal: number; attack: number }) => attack ? i.attack : i.normal;
+  const now = items.filter(i => amt(i) > 0.005 || i.paid > 0.005);
+  const total = now.reduce((t, i) => t + amt(i), 0), paid = now.reduce((t, i) => t + i.paid, 0);
+  const done = now.filter(i => i.paid > 0 && i.paid >= amt(i) - 0.5).length;
+  const target = now.find(i => i.target);
+  return (
+    <div className="card col" style={{ gap: 10 }}>
+      <div className="row"><div className="label">Pay day · {win.start.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</div><span className="pill" style={attack ? { background: 'var(--orange)', color: '#0B1220' } : undefined}>{attack ? 'Attack' : 'Normal'}</span></div>
+      <div className="row" style={{ alignItems: 'baseline' }}><span className="mid">{m(total - paid)}</span><span className="small">still to pay · {done} of {now.length} done</span></div>
+      <div className="bar"><div style={{ width: (total ? Math.min(100, paid / total * 100) : 0) + '%', background: 'var(--green)' }} /></div>
+      {target && attack && <div className="small">🎯 Strike: <strong style={{ color: 'var(--accent-text)' }}>{m(target.attack)}</strong> on {target.name}</div>}
+      <button type="button" className="btn primary" onClick={() => go('plan')}>Open pay day · tap to pay</button>
+    </div>
   );
 }
 
@@ -156,7 +177,7 @@ function Welcome({ go, name }: { go: (t: string) => void; name: string }) {
       <div className="card hero col" style={{ gap: 10, padding: 22 }}>
         <div className="label" style={{ color: '#FFB08A' }}>Welcome{name ? ', ' + name : ''}</div>
         <div className="big" style={{ color: '#fff', fontSize: 30 }}>Strike your debt, one account at a time.</div>
-        <div style={{ color: '#C9D1DC', fontSize: 15, lineHeight: 1.5 }}>Three steps and DebtStrike shows your debt-free date and the smartest way to get there. Your data stays on your device.</div>
+        <div style={{ color: '#C9D1DC', fontSize: 15, lineHeight: 1.5 }}>Three steps and DebtStrike shows your debt-free date and the smartest way to get there. Everything is saved to your account and syncs between your phone and PC.</div>
       </div>
       <div className="dash-row even three">
         {steps.map(([n, t, d, tab]) => (

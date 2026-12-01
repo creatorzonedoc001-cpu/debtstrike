@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import type { Account, Kind, State } from '../types';
+import type { Account, Kind, Role, State } from '../types';
 import { uid, CYCLE_LABEL, convert } from '../money';
-import { Icon, NumField, Pill, Seg, type Setter, Switch, TopBar, useMoney } from '../ui';
+import { Icon, NumField, Pill, ROLE_INFO, RolePill, Seg, type Setter, Switch, TopBar, useMoney } from '../ui';
+import { roleOf, rolePatch } from '../engine';
+import { applyPayment } from '../budget';
 import { tipsFor } from '../tips';
 
 const CATEGORIES = ['Credit cards', 'Store accounts', 'Buy now, pay later', 'Fines', 'Loans', 'Vehicle', 'Home', 'Household', 'Staff wages', 'Transport', 'Communication', 'Insurance', 'Schooling', 'Entertainment', 'Groceries', 'Other'];
@@ -32,7 +34,7 @@ export default function Accounts({ state, set, open, onUpdate }: { state: State;
         {debts.map(a => (
           <button key={a.id} type="button" className="item" onClick={() => open(a.id)} style={{ background: 'none', border: 0, borderTop: '1px solid var(--line)', textAlign: 'left', width: '100%', cursor: 'pointer' }}>
             <div className="row"><strong>{a.name || 'New debt'}</strong><span className="amount"><span className="small" style={{ fontWeight: 400 }}>owe </span>{m(Math.abs(a.balance), true)}</span></div>
-            <div className="row small"><span>Pay {a.payment ? per(a) : '— not set'}</span>{a.inAttack ? <Pill k={a.safety} /> : <Pill k="never">Protected</Pill>}</div>
+            <div className="row small"><span>Pay {a.payment ? per(a) : '— not set'}</span><RolePill role={roleOf(a)} /></div>
             {a.limit ? <div className="row small"><span>Limit {m(a.limit)}</span><span>Still open: <strong>{m(Math.max(0, a.limit - Math.abs(a.balance)))}</strong> (borrowed)</span></div> : null}
             {a.arrears && a.arrears.amount > 0 && <div className="row small"><span>Arrears {m(a.arrears.amount)}</span><Pill k="behind" /></div>}
           </button>
@@ -64,8 +66,7 @@ export function AccountEdit({ state, set, id, close }: { state: State; set: Sett
   const remove = () => { if (confirm(`Delete ${a.name || 'this account'}?`)) { set(s => ({ ...s, accounts: s.accounts.filter(x => x.id !== id) })); close(); } };
   const logPayment = () => {
     if (!logAmt) return;
-    const nb = Math.max(0, +(a.balance - logAmt).toFixed(2));
-    up({ balance: nb, history: [...a.history, { date: new Date().toISOString().slice(0, 10), balance: nb, note: `Paid ${m(logAmt, true)}` }] });
+    set(s => applyPayment(s, a.id, logAmt, s.plan.active ? 'attack' : 'normal'));
     setLogAmt(0);
   };
 
@@ -75,13 +76,14 @@ export function AccountEdit({ state, set, id, close }: { state: State; set: Sett
       <div className="card col">
         <label className="field">Name<input value={a.name} onChange={e => up({ name: e.target.value })} placeholder="e.g. Store card" /></label>
         <div className="small">Type</div>
-        <Seg value={a.kind} onChange={k => up({ kind: k, safety: k === 'debt' ? 'flex' : 'fixed', inAttack: k === 'debt' })} options={[{ v: 'debt', label: 'Debt' }, { v: 'bill', label: 'Fixed bill' }, { v: 'nice', label: 'Nice-to-have' }]} />
+        <Seg value={a.kind} onChange={k => up(k === 'debt' ? { kind: k, ...rolePatch('lower') } : { kind: k, safety: 'fixed', inAttack: false, role: undefined })} options={[{ v: 'debt', label: 'Debt' }, { v: 'bill', label: 'Fixed bill' }, { v: 'nice', label: 'Nice-to-have' }]} />
         <label className="field">Category<select value={a.category} onChange={e => up({ category: e.target.value })}>{CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></label>
         <div className="grid2">
           <NumField label="Payment" value={a.payment} onChange={n => up({ payment: n, minimum: !a.minimum || a.minimum === a.payment || a.minimum > n ? n : a.minimum })} />
           <label className="field">Every<select value={a.paymentFreq} onChange={e => up({ paymentFreq: e.target.value as Account['paymentFreq'] })}>
             <option value="weekly">Week</option><option value="fortnightly">2 weeks</option><option value="monthly">Month</option></select></label>
         </div>
+        {a.paymentFreq === 'monthly' && <NumField label="Due day of the month" value={a.dueDay ?? 0} onChange={n => up({ dueDay: n >= 1 && n <= 31 ? Math.round(n) : undefined })} step="1" hint="e.g. 7. Pay day shows it in the right week." />}
       </div>
 
       {a.kind === 'debt' && (
@@ -92,13 +94,24 @@ export function AccountEdit({ state, set, id, close }: { state: State; set: Sett
             <NumField label="Interest % per year" value={a.apr} onChange={n => up({ apr: n })} hint="0 if unknown" />
           </div>
           <NumField label="Credit limit (cards, optional)" value={a.limit ?? 0} onChange={n => up({ limit: n || undefined })} />
-          <Switch on={a.inAttack} onChange={v => up({ inAttack: v, safety: v ? (a.safety === 'never' ? 'flex' : a.safety) : 'never' })}>Include in Attack Mode</Switch>
-          {a.inAttack && <>
-            <div className="small">Safety level: can Attack Mode lower this payment?</div>
-            <Seg value={a.safety === 'fixed' ? 'flex' : a.safety} onChange={v => up({ safety: v })} options={[{ v: 'flex', label: 'Flexible' }, { v: 'under', label: 'Can go under' }, { v: 'never', label: 'Never touch' }]} />
-            <div className="small">{a.safety === 'never' ? 'Always gets the normal payment. Extra money can still go to it.' : `Can drop to ${m(a.minimum)} a ${CYCLE_LABEL[a.paymentFreq]} while other debts are struck.`}</div>
+          <div className="small" style={{ lineHeight: 1.45 }}>Interest rate: look on the statement for "interest rate" or "annual rate". Store and credit cards are often around 20%. Without it the plan can't show interest savings.</div>
+        </div>
+      )}
+
+      {a.kind === 'debt' && (
+        <div className="card col">
+          <div className="label">In Attack Mode, this account…</div>
+          {(Object.keys(ROLE_INFO) as Role[]).map(r => (
+            <button key={r} type="button" className="role-opt" aria-pressed={roleOf(a) === r} onClick={() => up(rolePatch(r))}>
+              <span className="ic" aria-hidden="true">{ROLE_INFO[r].icon}</span>
+              <span><strong style={{ fontSize: 15 }}>{ROLE_INFO[r].label}</strong><div className="small" style={{ lineHeight: 1.4, marginTop: 2 }}>{ROLE_INFO[r].text}</div></span>
+            </button>
+          ))}
+          {roleOf(a) === 'lower' && <>
+            <div className="small" style={{ lineHeight: 1.45 }}>Help drops it halfway to {m(a.minimum)}, Attack drops it to {m(a.minimum)}.</div>
+            <NumField label="Lowest for a short time (Extreme, optional)" value={a.floor ?? 0} onChange={n => up({ floor: n || undefined })} hint={`Only for about 3 months in Extreme. Leave 0 to use the minimum. Only go below the minimum if the company agreed.`} />
           </>}
-          {!a.inAttack && <div className="small">Protected: keeps its normal payment and stays out of the strike list (good for a car or home).</div>}
+          {roleOf(a) === 'speed' && <NumField label={`Extra on top every ${CYCLE_LABEL[a.paymentFreq]} (optional)`} value={a.speedExtra ?? 0} onChange={n => up({ speedExtra: Math.max(0, n) || undefined })} hint="Comes from your surplus. Ask the bank that extra goes to the capital." />}
         </div>
       )}
 

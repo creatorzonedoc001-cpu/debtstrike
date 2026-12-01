@@ -3,6 +3,10 @@ export type Kind = 'debt' | 'bill' | 'nice';
 export type Safety = 'flex' | 'under' | 'never' | 'fixed';
 export type Level = 'help' | 'attack' | 'extreme';
 export type Priority = 'snowball' | 'avalanche' | 'custom';
+/** What Attack Mode may do to an account. keep = never touched; lower = may drop to minimum, then gets struck;
+ *  strike = keeps normal payment until its turn; speed = never lowered, gets your fixed extra and the rolled money last. */
+export type Role = 'keep' | 'lower' | 'strike' | 'speed';
+export interface PaymentLog { id: string; item: string; date: string; amount: number; mode: 'normal' | 'attack' }
 export interface OnceOff { id: string; label: string; amount: number; date: string } // date: ISO yyyy-mm-dd
 
 export interface Arrears {
@@ -27,7 +31,10 @@ export interface Account {
   apr: number;           // yearly interest %, 0 if none/unknown
   limit?: number;        // credit limit (cards), optional
   dueDay?: number;
-  inAttack: boolean;     // false = protected (e.g. car), keeps normal payment
+  inAttack: boolean;     // false = protected (e.g. car), keeps normal payment (old; role wins)
+  role?: Role;
+  floor?: number;        // lowest payment for a short time (Extreme), per paymentFreq
+  speedExtra?: number;   // fixed extra on top in Attack Mode (role speed), per paymentFreq
   arrears?: Arrears;
   history: BalancePoint[];
   note?: string;
@@ -52,6 +59,7 @@ export interface Settings {
   setupDone: boolean;
   theme?: 'dark' | 'light';
   seedVersion?: number;
+  payDay?: number;   // weekly/2 weeks: 0-6 (Sun-Sat); monthly: day of month
 }
 
 export interface Plan {
@@ -66,6 +74,7 @@ export interface Plan {
   startTotal?: number;    // total owed on lines when activated
   startBalances?: Record<string, number>;
   active: boolean;
+  keep?: { mode: 'pct' | 'amount'; value: number }; // keep some freed money for me
 }
 
 export interface Ticks { [periodKey: string]: { [itemId: string]: boolean } }
@@ -77,4 +86,5 @@ export interface State {
   incomes: Income[];
   plan: Plan;
   ticks: Ticks;
+  payments?: PaymentLog[];
 }

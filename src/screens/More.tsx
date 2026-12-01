@@ -7,9 +7,10 @@ import { exportJson, importJson, emptyState } from '../store';
 import { laurenceState, HAS_TEST_DATA } from '../seed';
 import { tipsFor } from '../tips';
 import { NumField, Seg, type Setter, TopBar, useMoney } from '../ui';
+import { WEEKDAYS } from '../budget';
 import { deleteAccount, signOutAndClear, type SyncStatus } from '../sync';
 
-export const VERSION = '0.5.0';
+export const VERSION = '0.6.0';
 const LANGS = [['en', 'English'], ['af', 'Afrikaans'], ['es', 'Español'], ['pt', 'Português'], ['fr', 'Français'], ['de', 'Deutsch'], ['hi', 'हिन्दी'], ['id', 'Bahasa Indonesia'], ['ar', 'العربية'], ['sw', 'Kiswahili'], ['zu', 'isiZulu']];
 
 export default function More({ state, set, close, email, sync, replace }: { state: State; set: Setter; close: () => void; email: string; sync: { status: SyncStatus; syncNow: () => void }; replace: (s: State) => void }) {
@@ -90,7 +91,10 @@ export default function More({ state, set, close, email, sync, replace }: { stat
         <div className="label">My budget</div>
         <label className="field">Name<input value={st.name} onChange={e => up({ name: e.target.value })} /></label>
         <div className="small">I get paid / budget per</div>
-        <Seg value={st.cycle} onChange={v => up({ cycle: v })} options={[{ v: 'weekly', label: 'Week' }, { v: 'fortnightly', label: '2 weeks' }, { v: 'monthly', label: 'Month' }]} />
+        <Seg value={st.cycle} onChange={v => up({ cycle: v, payDay: undefined })} options={[{ v: 'weekly', label: 'Week' }, { v: 'fortnightly', label: '2 weeks' }, { v: 'monthly', label: 'Month' }]} />
+        {st.cycle === 'monthly'
+          ? <NumField label="Pay day (day of the month)" value={st.payDay ?? 25} onChange={n => up({ payDay: n >= 1 && n <= 31 ? Math.round(n) : undefined })} step="1" />
+          : <label className="field">Pay day<select value={st.payDay ?? 5} onChange={e => up({ payDay: +e.target.value })}>{WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></label>}
         <div className="grid2">
           <NumField label={`Me money per ${CYCLE_LABEL[st.cycle]}`} value={st.meMoney} onChange={n => up({ meMoney: n })} step="50" />
           <NumField label={`Sinking funds per ${CYCLE_LABEL[st.cycle]}`} value={st.sinking} onChange={n => up({ sinking: n })} step="50" />
