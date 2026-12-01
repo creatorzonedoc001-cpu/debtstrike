@@ -59,7 +59,8 @@ export interface Settings {
   setupDone: boolean;
   theme?: 'dark' | 'light';
   seedVersion?: number;
-  payDay?: number;   // weekly/2 weeks: 0-6 (Sun-Sat); monthly: day of month
+  payDay?: number;
+  accent?: Accent;   // weekly/2 weeks: 0-6 (Sun-Sat); monthly: day of month
 }
 
 export interface Plan {
@@ -77,6 +78,11 @@ export interface Plan {
   keep?: { mode: 'pct' | 'amount'; value: number }; // keep some freed money for me
 }
 
+export interface Spend { id: string; date: string; amount: number; cat: string; note?: string; key?: string } // key: bank import duplicate check
+export interface Goal { id: string; name: string; target: number; saved: number; date?: string; perPay?: number; icon?: string; history?: { date: string; amount: number }[] }
+export interface Asset { id: string; name: string; value: number }
+export type Accent = 'orange' | 'blue' | 'green' | 'purple' | 'pink';
+
 export interface Ticks { [periodKey: string]: { [itemId: string]: boolean } }
 
 export interface State {
@@ -87,4 +93,8 @@ export interface State {
   plan: Plan;
   ticks: Ticks;
   payments?: PaymentLog[];
+  spends?: Spend[];
+  spendBudget?: Record<string, number>; // per budget cycle
+  goals?: Goal[];
+  assets?: Asset[];
 }

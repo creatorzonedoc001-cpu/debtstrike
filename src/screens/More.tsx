@@ -9,14 +9,19 @@ import { tipsFor } from '../tips';
 import { NumField, Seg, type Setter, TopBar, useMoney } from '../ui';
 import { WEEKDAYS } from '../budget';
 import { deleteAccount, signOutAndClear, type SyncStatus } from '../sync';
+import { hasPin, setPin } from '../lock';
+import type { Accent } from '../types';
 
-export const VERSION = '0.6.0';
+const ACCENTS: [Accent, string, string][] = [['orange', 'Strike orange', '#FF6A2B'], ['blue', 'Ocean blue', '#3B82F6'], ['green', 'Money green', '#10B981'], ['purple', 'Royal purple', '#8B5CF6'], ['pink', 'Rose', '#EC4899']];
+
+export const VERSION = '0.7.0';
 const LANGS = [['en', 'English'], ['af', 'Afrikaans'], ['es', 'Español'], ['pt', 'Português'], ['fr', 'Français'], ['de', 'Deutsch'], ['hi', 'हिन्दी'], ['id', 'Bahasa Indonesia'], ['ar', 'العربية'], ['sw', 'Kiswahili'], ['zu', 'isiZulu']];
 
 export default function More({ state, set, close, email, sync, replace }: { state: State; set: Setter; close: () => void; email: string; sync: { status: SyncStatus; syncNow: () => void }; replace: (s: State) => void }) {
   const m = useMoney(state);
   const fileRef = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState('');
+  const [pinOn, setPinOn] = useState(hasPin);
   const st = state.settings;
   const up = (p: Partial<State['settings']>) => set(s => ({ ...s, settings: { ...s.settings, ...p } }));
   const bills = state.accounts.filter(a => a.kind !== 'debt').map(a => ({ a, t: tipsFor(a.name, a.category) })).filter(x => x.t)
@@ -101,10 +106,22 @@ export default function More({ state, set, close, email, sync, replace }: { stat
         </div>
         <div className="small">Look</div>
         <Seg value={st.theme ?? 'dark'} onChange={v => up({ theme: v })} options={[{ v: 'dark', label: 'Dark' }, { v: 'light', label: 'Light' }]} />
+        <div className="small">Colour</div>
+        <div className="row" style={{ justifyContent: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+          {ACCENTS.map(([k, l, c]) => <button key={k} type="button" className="swatch" aria-pressed={(st.accent ?? 'orange') === k} aria-label={l} title={l} onClick={() => up({ accent: k })} style={{ background: c }} />)}
+        </div>
         <label className="field">Currency<select value={st.currency} onChange={e => { const c = CURRENCIES.find(x => x.code === e.target.value)!; up({ currency: c.code, locale: c.locale }); }}>
           {CURRENCIES.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}</select></label>
         <label className="field">Language<select value={st.lang} onChange={e => up({ lang: e.target.value })}>
           {LANGS.map(([v, l]) => <option key={v} value={v}>{l}{v === 'en' ? '' : ' (coming soon)'}</option>)}</select></label>
+      </div>
+
+      <div className="card col">
+        <div className="label">PIN lock</div>
+        <div className="small" style={{ lineHeight: 1.5 }}>Ask for a 4-digit PIN when the app opens on this device (and after 2 minutes away). Handy when the kids use your phone.</div>
+        {pinOn
+          ? <button type="button" className="btn soft" onClick={async () => { await setPin(null); setPinOn(false); setMsg('PIN removed.'); setTimeout(() => setMsg(''), 2500); }}>Remove PIN</button>
+          : <button type="button" className="btn dark" onClick={async () => { const p = prompt('Choose a 4-digit PIN'); if (!p) return; if (!/^\d{4}$/.test(p)) { alert('Use exactly 4 numbers.'); return; } if (prompt('Type the PIN again') !== p) { alert('The PINs were not the same.'); return; } await setPin(p); setPinOn(true); setMsg('PIN set.'); setTimeout(() => setMsg(''), 2500); }}>Set a PIN</button>}
       </div>
 
       <div className="card col">

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { supabase, appUrl } from '../supa';
+import { startDemo } from '../store';
 
 type Mode = 'in' | 'up' | 'forgot' | 'reset';
 
@@ -75,6 +76,11 @@ export default function Auth({ recovery, onDone }: { recovery?: boolean; onDone?
         </div>}
         {(mode === 'up' || mode === 'forgot') && <button type="button" className="link" style={{ alignSelf: 'flex-start' }} onClick={() => { setMode('in'); setErr(''); }}>Back to sign in</button>}
       </form>
+      {!recovery && <div className="card col" style={{ gap: 8 }}>
+        <strong>Just looking?</strong>
+        <span className="small" style={{ lineHeight: 1.5 }}>Try the full app with a sample household. No account needed, nothing is saved.</span>
+        <button type="button" className="btn dark" onClick={startDemo}>Try the free demo</button>
+      </div>}
       <div className="card col" style={{ gap: 6, fontSize: 14 }}>
         <strong>Your data is private</strong>
         <span className="small" style={{ lineHeight: 1.5 }}>Only you can see your numbers: the database itself locks every account to its owner. No bank logins needed. The app keeps working offline and syncs your phone and PC when there's signal.</span>

@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import type { State } from './types';
 import { accounts as seedAccounts, SEED_V2_IDS, SEED_VERSION } from './seed';
 
-const KEY = 'debtstrike.v1';
+export const IS_DEMO = (() => { try { return sessionStorage.getItem('debtstrike.demo') === '1'; } catch { return false; } })();
+const KEY = IS_DEMO ? 'debtstrike.demo' : 'debtstrike.v1';
+export function startDemo() { try { sessionStorage.setItem('debtstrike.demo', '1'); localStorage.removeItem('debtstrike.demo'); } catch { /* ignore */ } location.reload(); }
+export function endDemo() { try { sessionStorage.removeItem('debtstrike.demo'); localStorage.removeItem('debtstrike.demo'); } catch { /* ignore */ } location.reload(); }
 
 export const emptyState = (): State => ({
   v: 1,

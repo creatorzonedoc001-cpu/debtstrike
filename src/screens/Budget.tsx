@@ -8,6 +8,7 @@ import { Donut } from '../charts';
 import { newAccount } from './Accounts';
 import IncomeCard from './Income';
 import { tipsFor } from '../tips';
+import { SPEND_CATS, catOf } from '../spend';
 
 type Status = 'paid' | 'over' | 'part' | 'due' | 'todo' | 'got' | 'short' | 'varies' | 'nc' | 'paused' | 'set';
 interface Row { id: string; name: string; sub?: string; planned: number; actual: number | null; status: Status; tip?: string; accId?: string }
@@ -19,7 +20,8 @@ const STATUS: Record<Status, [string, string]> = {
 type Tab = 'overview' | 'income' | 'bills' | 'spending' | 'debts';
 
 export default function Budget({ state, set, open, update }: { state: State; set: Setter; open: (id: string) => void; update: () => void }) {
-  const [view, setView] = useState<Cycle>(state.settings.cycle);
+  const [view0, setView] = useState<Cycle | 'year'>(state.settings.cycle);
+  const view: Cycle = view0 === 'year' ? 'monthly' : view0;
   const [tab, setTab] = useState<Tab>('overview');
   const m = useMoney(state);
   const per = CYCLE_LABEL[view];
@@ -82,7 +84,8 @@ export default function Budget({ state, set, open, update }: { state: State; set
         <div><h1>Budget</h1><div className="sub">{range} · plan it, then tick it off as money moves</div></div>
         <button type="button" className="btn dark small" onClick={update}>Update balances</button>
       </div>
-      <Seg value={view} onChange={setView} options={[{ v: 'weekly', label: 'Week' }, { v: 'fortnightly', label: '2 weeks' }, { v: 'monthly', label: 'Month' }]} />
+      <Seg value={view0} onChange={setView} options={[{ v: 'weekly', label: 'Week' }, { v: 'fortnightly', label: '2 weeks' }, { v: 'monthly', label: 'Month' }, { v: 'year', label: 'Year' }]} />
+      {view0 === 'year' ? <YearView state={state} /> : <>
       <div className="tabbar" role="group" aria-label="Budget sections">
         {([['overview', 'Overview'], ['income', 'Income'], ['bills', 'Bills'], ['spending', 'Spending'], ['debts', 'Debts']] as [Tab, string][]).map(([v, l]) => <button key={v} type="button" aria-pressed={tab === v} onClick={() => setTab(v)}>{l}</button>)}
       </div>
@@ -104,7 +107,7 @@ export default function Budget({ state, set, open, update }: { state: State; set
                   {s.rows.map(r => <BudgetRow key={r.id} r={r} m={m} income={s.income} onOpen={r.accId ? () => open(r.accId!) : undefined} />)}
                   {!s.rows.length && <div className="small" style={{ padding: '8px 12px' }}>{s.empty}</div>}
                   {s.key === 'bills' && <div style={{ padding: '6px 10px' }}><button type="button" className="link" onClick={() => add('bill')}>+ Add bill</button></div>}
-                  {s.key === 'spending' && <div style={{ padding: '6px 10px' }}><button type="button" className="link" onClick={() => add('nice')}>+ Add groceries, data, a treat…</button></div>}
+                  {s.key === 'spending' && <div style={{ padding: '6px 10px' }}><button type="button" className="link" onClick={() => add('nice')}>+ Add a nice-to-have (streaming, gym…)</button></div>}
                 </details>
               );
             })}
@@ -115,9 +118,91 @@ export default function Budget({ state, set, open, update }: { state: State; set
         </div>
         <div className="col" style={{ gap: 14 }}>
           {wide && glance}
+          <NeedsWants secs={secs} income={income} m={m} />
           {dtiCard}
           {donut}
         </div>
+      </div>
+      </>}
+    </>
+  );
+}
+
+/** Needs / Wants / Debt & savings: our version of the 50/30/20 check. */
+function NeedsWants({ secs, income, m }: { secs: Section[]; income: number; m: (n: number) => string }) {
+  const tot = (k: string, f?: (r: Row) => boolean) => secs.find(s => s.key === k)!.rows.filter(r => !f || f(r)).reduce((t, r) => t + r.planned, 0);
+  const isNeed = (r: Row) => r.id.startsWith('cat:') ? catOf(r.id.slice(4)).need : false;
+  const needs = tot('bills') + tot('spending', isNeed);
+  const wants = tot('spending', r => !isNeed(r)) + tot('me');
+  const debt = tot('debts') + tot('extra') + tot('savings');
+  if (income <= 0) return null;
+  const rows: [string, number, number, string, string][] = [
+    ['Needs', needs, 50, '#38BDF8', 'bills, groceries, fuel, transport'],
+    ['Wants', wants, 30, '#A78BFA', 'nice-to-haves, takeaways, treats, me money'],
+    ['Debt & savings', debt, 20, '#FF6A2B', 'debt payments, strike money, goals'],
+  ];
+  return (
+    <div className="card col" style={{ gap: 10 }}>
+      <div className="row"><span className="label">Needs · Wants · Debt</span><span className="small">guide 50 / 30 / 20</span></div>
+      {rows.map(([n, v, g, col, sub]) => {
+        const pct = v / income * 100;
+        const ok = n === 'Debt & savings' ? pct >= g : pct <= g;
+        return (
+          <div key={n} className="col" style={{ gap: 4 }}>
+            <div className="row" style={{ fontSize: 14 }}><span><strong>{n}</strong> <span className="small">· {sub}</span></span><strong style={{ color: ok ? 'var(--green)' : 'var(--amber)' }}>{Math.round(pct)}%</strong></div>
+            <div style={{ position: 'relative', height: 8, borderRadius: 4, background: 'var(--s2)' }}><div style={{ width: Math.min(100, pct) + '%', height: 8, borderRadius: 4, background: col }} /><span style={{ position: 'absolute', left: g + '%', top: -3, width: 2, height: 14, background: 'var(--tx)', opacity: .7 }} /></div>
+            <div className="small">{m(v)} · guide {n === 'Debt & savings' ? 'at least' : 'up to'} {g}%</div>
+          </div>
+        );
+      })}
+      <div className="small" style={{ lineHeight: 1.45 }}>While you're paying off debt, a high "Debt & savings" share is good: that's money working for you.</div>
+    </div>
+  );
+}
+
+/** Year view: every month of this year, planned vs what really happened. */
+function YearView({ state }: { state: State }) {
+  const m = useMoney(state);
+  const y = new Date().getFullYear(); const nowM = new Date().getMonth();
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const start = new Date(y, i, 1), end = new Date(y, i + 1, 1);
+    const w: Window = { start, end, startIso: `${y}-${String(i + 1).padStart(2, '0')}-01`, endIso: i === 11 ? `${y + 1}-01-01` : `${y}-${String(i + 2).padStart(2, '0')}-01` };
+    const secs = build(state, 'monthly', w);
+    const t = (k: string) => secs.find(s => s.key === k)!.rows;
+    const planIn = t('income').reduce((a, r) => a + r.planned, 0);
+    const planOut = ['bills', 'spending', 'savings', 'debts', 'extra', 'me'].reduce((a, k) => a + t(k).reduce((b, r) => b + r.planned, 0), 0);
+    const got = state.incomes.reduce((a, inc) => a + receivedIn(inc, w), 0);
+    const paid = (state.payments ?? []).filter(p => p.date >= w.startIso && p.date < w.endIso).reduce((a, p) => a + p.amount, 0);
+    const spent = (state.spends ?? []).filter(p => p.date >= w.startIso && p.date < w.endIso).reduce((a, p) => a + p.amount, 0);
+    return { i, label: start.toLocaleDateString(undefined, { month: 'short' }), planIn, planOut, got, paid, spent, future: i > nowM };
+  });
+  const max = Math.max(1, ...months.map(x => Math.max(x.planIn, x.paid + x.spent, x.got)));
+  const sum = (f: (x: typeof months[0]) => number) => months.reduce((a, x) => a + f(x), 0);
+  return (
+    <>
+      <div className="card col" style={{ gap: 8 }}>
+        <div className="row"><span className="label">{y} at a glance</span><span className="small"><span style={{ color: '#8FB8FF' }}>■</span> planned income · <span style={{ color: 'var(--orange)' }}>■</span> paid · <span style={{ color: '#A78BFA' }}>■</span> spent</span></div>
+        <div className="year-bars">
+          {months.map(x => (
+            <div key={x.i} className="yb" style={{ opacity: x.future ? .45 : 1 }}>
+              <div className="yb-col">
+                <i style={{ height: (x.planIn / max * 100) + '%', background: '#8FB8FF' }} />
+                <i style={{ height: ((x.paid + x.spent) / max * 100) + '%', background: 'linear-gradient(#A78BFA 0 ' + (x.paid + x.spent ? x.spent / (x.paid + x.spent) * 100 : 0) + '%, var(--orange) 0)' }} />
+              </div>
+              <span className="small" style={{ fontWeight: x.i === nowM ? 700 : 400, color: x.i === nowM ? 'var(--tx)' : undefined }}>{x.label}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="card" style={{ overflowX: 'auto', padding: '8px 10px' }}>
+        <table className="dtable" style={{ minWidth: 560 }}>
+          <thead><tr><th>Month</th><th className="r">Planned in</th><th className="r">Planned out</th><th className="r">Received</th><th className="r">Paid</th><th className="r">Spent</th><th className="r">Left</th></tr></thead>
+          <tbody>
+            {months.map(x => <tr key={x.i} style={{ opacity: x.future ? .55 : 1, fontWeight: x.i === nowM ? 700 : 400 }}><td>{x.label}</td><td className="r planned">{m(x.planIn)}</td><td className="r planned">{m(x.planOut)}</td><td className="r">{x.got ? m(x.got) : '—'}</td><td className="r">{x.paid ? m(x.paid) : '—'}</td><td className="r">{x.spent ? m(x.spent) : '—'}</td><td className="r" style={{ color: x.got - x.paid - x.spent < 0 ? 'var(--neg)' : 'var(--green)' }}>{x.got || x.paid || x.spent ? m(x.got - x.paid - x.spent) : '—'}</td></tr>)}
+            <tr style={{ fontWeight: 700, borderTop: '2px solid var(--line-strong)' }}><td>Year</td><td className="r">{m(sum(x => x.planIn))}</td><td className="r">{m(sum(x => x.planOut))}</td><td className="r">{m(sum(x => x.got))}</td><td className="r">{m(sum(x => x.paid))}</td><td className="r">{m(sum(x => x.spent))}</td><td className="r">{m(sum(x => x.got - x.paid - x.spent))}</td></tr>
+          </tbody>
+        </table>
+        <div className="small" style={{ padding: '6px 4px' }}>Received, paid and spent fill in as you tap "Got paid", pay on Pay day, log spending or import your bank statement.</div>
       </div>
     </>
   );
@@ -192,12 +277,26 @@ function build(state: State, view: Cycle, w: Window): Section[] {
   if (state.settings.meMoney) me.push({ id: 'me', name: 'Yours to enjoy', planned: convert(state.settings.meMoney, cycle, view), actual: null, status: 'set' });
   if (keep > 0.5) me.push({ id: 'keep', name: 'Kept from Attack Mode', planned: keep, actual: null, status: 'set', tip: 'Your keep-for-me choice' });
   const sav: Row[] = state.settings.sinking ? [{ id: 'sink', name: 'Sinking funds', sub: 'school, car service, Christmas…', planned: convert(state.settings.sinking, cycle, view), actual: null, status: 'set' }] : [];
+  for (const g of state.goals ?? []) {
+    if (g.saved >= g.target && !g.perPay) continue;
+    const planned = g.saved >= g.target ? 0 : convert(g.perPay ?? 0, cycle, view);
+    const actual = (g.history ?? []).filter(h => h.date >= w.startIso && h.date < w.endIso && h.amount > 0).reduce((t, h) => t + h.amount, 0);
+    sav.push({ id: 'goal:' + g.id, name: `${g.icon ?? '🎯'} ${g.name}`, sub: `${Math.round(g.saved / (g.target || 1) * 100)}% of goal`, planned, actual, status: g.saved >= g.target ? 'paid' : status(planned, actual) });
+  }
+  const spendRows: Row[] = [];
+  const budgets = state.spendBudget ?? {};
+  for (const c of SPEND_CATS) {
+    const planned = convert(budgets[c.id] ?? 0, cycle, view);
+    const actual = (state.spends ?? []).filter(x => x.cat === c.id && x.date >= w.startIso && x.date < w.endIso).reduce((t, x) => t + x.amount, 0);
+    if (planned <= 0 && actual <= 0) continue;
+    spendRows.push({ id: 'cat:' + c.id, name: `${c.icon} ${c.label}`, planned, actual, status: planned <= 0 ? 'over' : actual > planned + 0.5 ? 'over' : actual > 0 ? 'part' : 'todo', tip: planned <= 0 ? 'No budget set (Spending page)' : actual > planned ? `${(actual - planned).toFixed(0)} over` : undefined });
+  }
 
   return [
     { num: '1', key: 'income', title: 'Income', rows: income, income: true, empty: 'Add your salary and other income on the Income tab.' },
     { num: '2', key: 'bills', title: 'Fixed bills', rows: state.accounts.filter(a => a.kind === 'bill').map(a => acc(a, 'bill')), empty: 'No fixed bills yet.' },
-    { num: '3', key: 'spending', title: 'Everyday & nice-to-have', rows: state.accounts.filter(a => a.kind === 'nice').map(a => acc(a, 'nice')), empty: 'Groceries are missing? Add them so the left over is real.' },
-    { num: '4', key: 'savings', title: 'Savings', rows: sav, empty: 'Set sinking funds in Settings: money put away for school fees, car service, Christmas.' },
+    { num: '3', key: 'spending', title: 'Everyday & nice-to-have', rows: [...spendRows, ...state.accounts.filter(a => a.kind === 'nice').map(a => acc(a, 'nice'))], empty: 'Set budgets for groceries, fuel and more on the Spending page so the left over is real.' },
+    { num: '4', key: 'savings', title: 'Savings & goals', rows: sav, empty: 'Add a savings goal (More → Goals) for school fees, Christmas or emergencies.' },
     { num: '5', key: 'debts', title: 'Debt payments', rows: debtRows, empty: 'No debts. 🎉' },
     { num: '★', key: 'extra', title: 'Extra toward debt', rows: extraRows, star: true, empty: active ? 'No strike money this period.' : 'Switch on Attack Mode (Plan tab) to send extra to one debt at a time.' },
     { num: '6', key: 'me', title: 'Me money', rows: me, empty: 'Set your me money in Settings. It is protected in every plan.' },

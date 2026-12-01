@@ -3,6 +3,8 @@ import { payItems, planCompare, summary } from '../budget';
 import { roleOf, shortLabel, stepDate } from '../engine';
 import { CYCLE_LABEL, moneyShort } from '../money';
 import { ModeSwitch, useMoney, type Setter } from '../ui';
+import { SafeCard } from './Spend';
+import { shareWhatsApp } from './Report';
 import { Donut, Legend, PayoffBars, Ring, Spark } from '../charts';
 import { SuggestionList, activateAttack, backToNormal, baseOf, categoryColors, suggestions } from '../parts';
 
@@ -19,7 +21,7 @@ function countdown(to: Date) {
 
 function greeting() { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; }
 
-export default function Home({ state, set, go, open, update }: { state: State; set: Setter; go: (tab: string) => void; open: (id: string) => void; update: () => void }) {
+export default function Home({ state, set, go, open, update, spend }: { state: State; set: Setter; go: (tab: string) => void; open: (id: string) => void; update: () => void; spend: () => void }) {
   const m = useMoney(state);
   const s = summary(state);
   const cycle = state.settings.cycle; const per = CYCLE_LABEL[cycle];
@@ -66,7 +68,10 @@ export default function Home({ state, set, go, open, update }: { state: State; s
         <Kpi label="Debt-free" value={freeDate ? freeDate.toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : 'Not yet'} sub={cd ? (cd.years ? `${cd.years}y ${cd.months}m to go` : `${cd.months} months to go`) : 'add payments'} dot="#FBBF24" tone="amber" onClick={() => go('plan')} />
       </div>
 
-      <PayDayCard state={state} go={go} />
+      <div className="dash-row even">
+        <PayDayCard state={state} go={go} />
+        <SafeCard state={state} onSpend={spend} compact />
+      </div>
 
       {debts.length > 0 && (
         <div className="dash-row">
@@ -151,7 +156,10 @@ function PayDayCard({ state, go }: { state: State; go: (t: string) => void }) {
       <div className="row" style={{ alignItems: 'baseline' }}><span className="mid">{m(total - paid)}</span><span className="small">still to pay · {done} of {now.length} done</span></div>
       <div className="bar"><div style={{ width: (total ? Math.min(100, paid / total * 100) : 0) + '%', background: 'var(--green)' }} /></div>
       {target && attack && <div className="small">🎯 Strike: <strong style={{ color: 'var(--accent-text)' }}>{m(target.attack)}</strong> on {target.name}</div>}
-      <button type="button" className="btn primary" onClick={() => go('plan')}>Open pay day · tap to pay</button>
+      <div className="row" style={{ gap: 8 }}>
+        <button type="button" className="btn primary" style={{ flex: 1 }} onClick={() => go('plan')}>Open pay day · tap to pay</button>
+        <button type="button" className="btn soft" aria-label="Share on WhatsApp" onClick={() => shareWhatsApp(state, n => m(n))}>Share</button>
+      </div>
     </div>
   );
 }

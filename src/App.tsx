@@ -1,109 +1,168 @@
-import { useEffect, useState } from 'react';
-import { useStore, emptyState } from './store';
+import { useEffect, useRef, useState } from 'react';
+import { useStore, emptyState, IS_DEMO, endDemo } from './store';
 import { laurenceState, HAS_TEST_DATA } from './seed';
+import { demoState } from './demo';
 import { CURRENCIES } from './money';
 import type { State } from './types';
-import { Icon, Seg } from './ui';
+import { Icon, Seg, Sheet } from './ui';
 import Home from './screens/Home';
 import Budget from './screens/Budget';
 import Debts from './screens/Debts';
 import { AccountEdit, UpdateBalances } from './screens/Accounts';
 import Plan from './screens/Plan';
-import Track from './screens/Track';
 import More from './screens/More';
+import SpendPage, { QuickSpend } from './screens/Spend';
+import Goals from './screens/Goals';
+import CalendarPage from './screens/CalendarPage';
+import Report from './screens/Report';
+import MoreMenu, { type Page } from './screens/MoreMenu';
 import { UpdateBanner } from './update';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supa';
-import { useSync, type SyncStatus } from './sync';
+import { useSync, signOutAndClear, type SyncStatus } from './sync';
 import Auth from './screens/Auth';
+import { LockScreen, setPin, useLock } from './lock';
+import { planCompare } from './budget';
+import { stepLabel } from './engine';
 
-type Tab = 'home' | 'debts' | 'plan' | 'budget' | 'track';
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'home', label: 'Home' }, { id: 'debts', label: 'Debts' }, { id: 'plan', label: 'Plan' }, { id: 'budget', label: 'Budget' }, { id: 'track', label: 'Track' },
+type Tab = 'home' | 'plan' | 'budget' | 'spend' | 'more';
+const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: 'home', label: 'Home', icon: 'home' }, { id: 'plan', label: 'Plan', icon: 'plan' }, { id: 'budget', label: 'Budget', icon: 'budget' }, { id: 'spend', label: 'Spending', icon: 'cart' }, { id: 'more', label: 'More', icon: 'more' },
+];
+const SIDE: { id: Tab | Page; label: string; icon: string }[] = [
+  { id: 'home', label: 'Dashboard', icon: 'home' }, { id: 'plan', label: 'Plan & pay day', icon: 'plan' }, { id: 'budget', label: 'Budget', icon: 'budget' }, { id: 'spend', label: 'Spending', icon: 'cart' },
+  { id: 'debts', label: 'Debts', icon: 'debts' }, { id: 'goals', label: 'Goals & net worth', icon: 'goal' }, { id: 'calendar', label: 'Bill calendar', icon: 'cal' }, { id: 'report', label: 'Report', icon: 'report' }, { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
 const STATUS_TEXT: Record<SyncStatus, string> = { offline: 'Offline · saved on device', syncing: 'Syncing…', synced: 'Synced', error: 'Sync problem · tap Settings', 'signed-out': 'Signed out' };
 
 export const Logo = ({ size = 32 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="11" fill="#FF6A2B" /><path d="M12 15h20M12 22h20M12 29h20" stroke="#0B1220" strokeWidth="3" strokeLinecap="round" /><path d="M10 33L34 11" stroke="#FFFFFF" strokeWidth="4.5" strokeLinecap="round" /></svg>
+  <svg width={size} height={size} viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="11" fill="var(--orange)" /><path d="M12 15h20M12 22h20M12 29h20" stroke="#0B1220" strokeWidth="3" strokeLinecap="round" /><path d="M10 33L34 11" stroke="#FFFFFF" strokeWidth="4.5" strokeLinecap="round" /></svg>
 );
 
 export default function App() {
   const [state, setState] = useStore();
   const set = (fn: (s: State) => State) => setState(fn);
   const [session, setSession] = useState<Session | null>(null);
-  const [authReady, setAuthReady] = useState(false);
+  const [authReady, setAuthReady] = useState(IS_DEMO);
   const [recovery, setRecovery] = useState(false);
   useEffect(() => {
+    if (IS_DEMO) return;
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setAuthReady(true); });
     const { data } = supabase.auth.onAuthStateChange((ev, s) => { setSession(s); if (ev === 'PASSWORD_RECOVERY') setRecovery(true); });
     return () => data.subscription.unsubscribe();
   }, []);
-  const sync = useSync(session, state, s => setState(s));
+  useEffect(() => { if (IS_DEMO && !state.settings.setupDone) setState(demoState()); }, [state.settings.setupDone, setState]);
+  const sync = useSync(IS_DEMO ? null : session, state, s => setState(s));
+  const lock = useLock();
   const [tab, setTab] = useState<Tab>('home');
+  const [page, setPage] = useState<Page | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [settings, setSettings] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [spending, setSpending] = useState(false);
+  const [party, setParty] = useState<string | null>(null);
   const theme = state.settings.theme ?? 'dark';
-  useEffect(() => { document.documentElement.dataset.theme = theme; document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme === 'dark' ? '#0B1220' : '#F4F6FA'); }, [theme]);
+  const accent = state.settings.accent ?? 'orange';
+  useEffect(() => { document.documentElement.dataset.theme = theme; document.documentElement.dataset.accent = accent; document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme === 'dark' ? '#0B1220' : '#F4F6FA'); }, [theme, accent]);
+
+  // paid-off celebration
+  const paidOff = state.accounts.filter(a => a.kind === 'debt' && Math.abs(a.balance) <= 0.005 && a.history.length > 0).map(a => a.id).join(',');
+  const prevPaid = useRef<string | null>(null);
+  useEffect(() => {
+    if (prevPaid.current !== null && sync.ready) {
+      const before = new Set(prevPaid.current.split(',').filter(Boolean));
+      const fresh = paidOff.split(',').filter(id => id && !before.has(id));
+      if (fresh.length) setParty(fresh[0]);
+    }
+    if (sync.ready || IS_DEMO) prevPaid.current = paidOff;
+  }, [paidOff, sync.ready]);
+
   const toggleTheme = () => set(s => ({ ...s, settings: { ...s.settings, theme: theme === 'dark' ? 'light' : 'dark' } }));
-  const go = (t: string) => { setEditing(null); setSettings(false); setUpdating(false); setTab(t as Tab); window.scrollTo(0, 0); };
+  const reset = () => { setEditing(null); setUpdating(false); setPage(null); window.scrollTo(0, 0); };
+  const go = (t: string) => { reset(); if (TABS.some(x => x.id === t)) setTab(t as Tab); else if (t === 'debts' || t === 'track') { setPage(t === 'track' ? 'spend' : 'debts'); } else setPage(t as Page); };
   const open = (id: string) => { setUpdating(false); setEditing(id); window.scrollTo(0, 0); };
-  const update = () => { setEditing(null); setSettings(false); setUpdating(true); window.scrollTo(0, 0); };
+  const update = () => { setEditing(null); setUpdating(true); window.scrollTo(0, 0); };
+  const goPage = (p: Page) => { reset(); setPage(p); };
 
   if (!authReady) return <main className="app narrow"><div className="card" style={{ marginTop: 40 }}>Loading…</div></main>;
-  if (recovery && session) return <Auth recovery onDone={() => setRecovery(false)} />;
-  if (!session) return <Auth />;
-  if (!sync.ready) return <main className="app narrow"><div className="card col" style={{ marginTop: 40 }}><strong>Getting your data…</strong><span className="small">Syncing with your account.</span></div></main>;
-  if (!state.settings.setupDone) return <Setup set={set} />;
+  if (!IS_DEMO && recovery && session) return <Auth recovery onDone={() => setRecovery(false)} />;
+  if (!IS_DEMO && !session) return <Auth />;
+  if (!IS_DEMO && lock.locked) return <LockScreen onUnlock={lock.unlock} onForgot={async () => { if (confirm('Sign out to reset your PIN? Your data stays safe in your account.')) { await setPin(null); await signOutAndClear(true, s => setState(s)); location.reload(); } }} />;
+  if (!IS_DEMO && !sync.ready) return <main className="app narrow"><div className="card col" style={{ marginTop: 40 }}><strong>Getting your data…</strong><span className="small">Syncing with your account.</span></div></main>;
+  if (!state.settings.setupDone) return IS_DEMO ? <main className="app narrow"><div className="card" style={{ marginTop: 40 }}>Loading the demo…</div></main> : <Setup set={set} />;
 
   let body;
+  const closePage = () => { setPage(null); window.scrollTo(0, 0); };
   if (updating) body = <UpdateBalances state={state} set={set} close={() => setUpdating(false)} />;
   else if (editing) body = <AccountEdit state={state} set={set} id={editing} close={() => setEditing(null)} />;
-  else if (settings) body = <More state={state} set={set} close={() => setSettings(false)} email={session.user.email ?? ''} sync={sync} replace={s => setState(s)} />;
-  else if (tab === 'home') body = <Home state={state} set={set} go={go} open={open} update={update} />;
-  else if (tab === 'debts') body = <Debts state={state} set={set} open={open} update={update} />;
+  else if (page === 'settings') body = IS_DEMO ? <DemoSettings /> : <More state={state} set={set} close={closePage} email={session?.user.email ?? ''} sync={sync} replace={s => setState(s)} />;
+  else if (page === 'debts') body = <Debts state={state} set={set} open={open} update={update} />;
+  else if (page === 'goals') body = <Goals state={state} set={set} close={closePage} />;
+  else if (page === 'calendar') body = <CalendarPage state={state} set={set} close={closePage} open={open} />;
+  else if (page === 'report') body = <Report state={state} set={set} close={closePage} />;
+  else if (page === 'spend') body = <SpendPage state={state} set={set} close={closePage} />;
+  else if (tab === 'home') body = <Home state={state} set={set} go={go} open={open} update={update} spend={() => setSpending(true)} />;
   else if (tab === 'plan') body = <Plan state={state} set={set} open={open} />;
   else if (tab === 'budget') body = <Budget state={state} set={set} open={open} update={update} />;
-  else body = <Track state={state} set={set} />;
+  else if (tab === 'spend') body = <SpendPage state={state} set={set} />;
+  else body = <MoreMenu state={state} go={goPage} />;
 
+  const wide = (tab === 'home' || tab === 'budget') && !page && !editing && !updating;
   const initial = (state.settings.name || 'Me').trim().charAt(0).toUpperCase();
+  const curSide = editing || updating ? null : page ?? tab;
+  const partyAcc = party ? state.accounts.find(a => a.id === party) : null;
+  const pc = partyAcc ? planCompare(state) : null;
   return (
     <>
       <UpdateBanner />
+      {IS_DEMO && <div className="demo-bar" role="status"><span><strong>Demo</strong> · sample household, nothing is saved</span><button type="button" onClick={endDemo}>Create my account</button></div>}
       <aside className="sidebar" aria-label="Main menu">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 6px' }}><Logo size={34} /><span className="display" style={{ fontSize: 21, fontWeight: 700 }}>Debt<span style={{ color: 'var(--orange)' }}>Strike</span></span></div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {TABS.map(t => <button key={t.id} type="button" className="side-link" aria-current={tab === t.id && !editing && !settings ? 'page' : undefined} onClick={() => go(t.id)}><Icon name={t.id} />{t.id === 'home' ? 'Dashboard' : t.label}</button>)}
-          <button type="button" className="side-link" aria-current={settings ? 'page' : undefined} onClick={() => { setEditing(null); setSettings(true); }}><Icon name="settings" />Settings</button>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {SIDE.map(t => <button key={t.id} type="button" className="side-link" aria-current={curSide === t.id ? 'page' : undefined} onClick={() => go(t.id)}><Icon name={t.icon} />{t.label}</button>)}
         </div>
-        {!state.plan.active && <div style={{ marginTop: 'auto', background: 'linear-gradient(160deg, rgba(255,106,43,.22), rgba(255,106,43,.04))', border: '1px solid rgba(255,106,43,.35)', borderRadius: 16, padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <strong>Attack Mode</strong><span className="small" style={{ lineHeight: 1.4 }}>Same money, smarter order, debt-free sooner.</span>
-          <button type="button" className="btn primary small" onClick={() => go('plan')}>Open plan</button>
-        </div>}
-        <div style={{ marginTop: state.plan.active ? 'auto' : 0, display: 'flex', alignItems: 'center', gap: 10, padding: '0 6px' }}><span className="avatar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38 }}>{initial}</span><div><div style={{ fontWeight: 600, fontSize: 14 }}>{state.settings.name || 'Me'}</div><div className="small">{STATUS_TEXT[sync.status]}</div></div></div>
+        <button type="button" className="btn primary" style={{ marginTop: 'auto' }} onClick={() => setSpending(true)}>+ I spent</button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 6px' }}><span className="avatar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38 }}>{initial}</span><div><div style={{ fontWeight: 600, fontSize: 14 }}>{state.settings.name || 'Me'}</div><div className="small">{IS_DEMO ? 'Demo' : STATUS_TEXT[sync.status]}</div></div></div>
       </aside>
       <header className="app-head">
         <div className="app-head-inner">
           <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><Logo size={30} /><span className="display" style={{ fontSize: 19, fontWeight: 700 }}>Hi{state.settings.name ? ' ' + state.settings.name : ''}</span></span>
           <span style={{ display: 'flex', gap: 8 }}><button type="button" className="theme-btn" aria-label={theme === 'dark' ? 'Light mode' : 'Dark mode'} onClick={toggleTheme}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={20} /></button>
-          <button type="button" className="avatar" aria-label="Settings" onClick={() => { setEditing(null); setSettings(true); window.scrollTo(0, 0); }}>{initial}<span className="avatar-gear"><Icon name="settings" size={12} color="#0B1220" /></span></button></span>
+          <button type="button" className="avatar" aria-label="Settings" onClick={() => goPage('settings')}>{initial}<span className="avatar-gear"><Icon name="settings" size={12} color="#0B1220" /></span></button></span>
         </div>
       </header>
-      <main className={'app' + (tab !== 'home' && tab !== 'budget' || editing || settings || updating ? ' narrow' : '')}>{body}</main>
+      <main className={'app' + (wide ? '' : ' narrow')}>{body}</main>
+      {!editing && !updating && page !== 'settings' && <button type="button" className="fab" onClick={() => setSpending(true)} aria-label="I spent money"><Icon name="plus" size={22} />Spent</button>}
       <nav className="nav" aria-label="Main">
         <div className="nav-inner">
           {TABS.map(t => {
-            const cur = tab === t.id && !editing && !settings && !updating;
-            return (
-              <button key={t.id} type="button" aria-current={cur ? 'page' : undefined} onClick={() => go(t.id)}>
-                <span className="nav-ico"><Icon name={t.id === 'home' ? 'home' : t.id === 'budget' ? 'budget' : t.id} /></span>{t.label}
-              </button>
-            );
+            const cur = tab === t.id && !editing && !updating && !page;
+            return <button key={t.id} type="button" aria-current={cur ? 'page' : undefined} onClick={() => go(t.id)}><span className="nav-ico"><Icon name={t.icon} /></span>{t.label}</button>;
           })}
         </div>
       </nav>
+      {spending && <Sheet label="I spent" onClose={() => setSpending(false)}><div className="display" style={{ fontSize: 22, fontWeight: 700 }}>I spent…</div><QuickSpend state={state} set={set} done={() => setSpending(false)} /></Sheet>}
+      {partyAcc && pc && (
+        <Sheet label="Paid off" onClose={() => setParty(null)}>
+          <div className="party" aria-hidden="true">{Array.from({ length: 28 }, (_, i) => <i key={i} style={{ left: (i * 37) % 100 + '%', animationDelay: (i % 7) * 0.12 + 's', background: ['#FF6A2B', '#34D399', '#FBBF24', '#38BDF8', '#A78BFA'][i % 5] }} />)}</div>
+          <div style={{ fontSize: 44, textAlign: 'center' }}>🎉</div>
+          <div className="display" style={{ fontSize: 26, fontWeight: 700, textAlign: 'center' }}>{partyAcc.name} is paid off!</div>
+          <div style={{ textAlign: 'center', fontSize: 15, lineHeight: 1.5 }}>One less account. {state.plan.active ? <>Its payment now rolls to the next debt.</> : null} {pc.c[state.plan.active ? 'attack' : 'normal'].finished ? <>Debt-free date: <strong>{stepLabel(pc.c[state.plan.active ? 'attack' : 'normal'].steps, state.settings.cycle)}</strong>.</> : null}</div>
+          <a className="btn soft full" href={'https://wa.me/?text=' + encodeURIComponent(`🎉 I just paid off ${partyAcc.name}! One less debt, struck with DebtStrike.`)} target="_blank" rel="noopener">Share on WhatsApp</a>
+          <button type="button" className="btn primary full" onClick={() => setParty(null)}>Keep striking</button>
+        </Sheet>
+      )}
     </>
+  );
+}
+
+function DemoSettings() {
+  return (
+    <div className="card col" style={{ gap: 10, marginTop: 10 }}>
+      <strong>Settings are off in the demo</strong>
+      <span className="small" style={{ lineHeight: 1.5 }}>Create a free account to save your own budget, sync your phone and PC, set a PIN and choose your colours.</span>
+      <button type="button" className="btn primary" onClick={endDemo}>Create my account</button>
+    </div>
   );
 }
 
