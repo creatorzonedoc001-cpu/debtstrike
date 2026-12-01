@@ -1,0 +1,73 @@
+export type Cycle = 'weekly' | 'fortnightly' | 'monthly';
+export type Kind = 'debt' | 'bill' | 'nice';
+export type Safety = 'flex' | 'under' | 'never' | 'fixed';
+export type Level = 'help' | 'attack' | 'extreme';
+export type Priority = 'snowball' | 'avalanche' | 'custom';
+export interface OnceOff { id: string; label: string; amount: number; date: string } // date: ISO yyyy-mm-dd
+
+export interface Arrears {
+  amount: number;      // built-up amount still owed
+  payment: number;     // agreed catch-up payment, in the account's paymentFreq
+  safety: Safety;      // can this arrears payment be lowered?
+  inAttack: boolean;   // include as its own strike target
+}
+
+export interface BalancePoint { date: string; balance: number; note?: string }
+
+export interface Account {
+  id: string;
+  name: string;
+  kind: Kind;
+  category: string;
+  balance: number;       // outstanding (debts only)
+  payment: number;       // normal payment, per paymentFreq
+  paymentFreq: Cycle;
+  minimum: number;       // minimum allowed, per paymentFreq (debts)
+  safety: Safety;
+  apr: number;           // yearly interest %, 0 if none/unknown
+  limit?: number;        // credit limit (cards), optional
+  dueDay?: number;
+  inAttack: boolean;     // false = protected (e.g. car), keeps normal payment
+  arrears?: Arrears;
+  history: BalancePoint[];
+  note?: string;
+}
+
+export interface Income { id: string; name: string; amount: number; freq: Cycle }
+
+export interface Settings {
+  name: string;
+  currency: string;
+  locale: string;
+  cycle: Cycle;
+  meMoney: number;   // per cycle
+  sinking: number;   // per cycle
+  lang: string;
+  setupDone: boolean;
+  seedVersion?: number;
+}
+
+export interface Plan {
+  level: Level;
+  extra: number;          // extra per cycle put on debt (Help level and up)
+  lump?: number;          // (old) once-off amount this period, migrated into onceOffs
+  onceOffs?: OnceOff[];
+  priority?: Priority;
+  customOrder?: string[]; // line ids, first = pay first
+  cutNice: string[];      // nice-to-have ids paused in Extreme
+  startedAt: string;      // ISO date
+  startTotal?: number;    // total owed on lines when activated
+  startBalances?: Record<string, number>;
+  active: boolean;
+}
+
+export interface Ticks { [periodKey: string]: { [itemId: string]: boolean } }
+
+export interface State {
+  v: 1;
+  settings: Settings;
+  accounts: Account[];
+  incomes: Income[];
+  plan: Plan;
+  ticks: Ticks;
+}
